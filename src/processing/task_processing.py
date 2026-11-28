@@ -367,8 +367,17 @@ class TaskProcessing:
         return utl.get_train_callbacks(global_vars=self.g.gvars, mlflow_client=mlflow_client, run=run,
             is_one_step_training=is_one_step_training, is_inversion=is_inversion)
 
+    def _check_fm_type(self):
+        """Dispatch guard: VAE foundation models are registered but not implemented."""
+        fm_type = self.g.gvars.get_fm_type()
+        if fm_type is not None and fm_type.startswith("VAE"):
+            raise NotImplementedError(
+                f"fm_type '{fm_type}': VAE foundation models are registered in "
+                f"src/utl/fm_types.py but not implemented yet (AE-only training).")
+
     def create_model(self, cb=None, device=None):
 
+        self._check_fm_type()
         if self.g.verbose_level > 0:
             n_channels = self.model_data_size['nchannels']
             log.info(f"N_CHANNELS = {n_channels}")
@@ -528,6 +537,7 @@ class RefitTaskProcessing(TaskProcessing):
 
     def create_model(self, cb=None, device=None, grid=None):
 
+        self._check_fm_type()
         if self.g.verbose_level > 0:
             n_channels = self.model_data_size['nchannels']
             log.info(f"N_CHANNELS = {n_channels}")
@@ -1092,6 +1102,7 @@ class InferenceTaskProcessing(RefitTaskProcessing):
 
     def create_model(self, cb=None, device=None, grid=None):
 
+        self._check_fm_type()
         if self.g.verbose_level > 0:
             n_channels = self.model_data_size['nchannels']
             log.info(f"N_CHANNELS = {n_channels}")

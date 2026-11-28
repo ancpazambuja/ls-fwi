@@ -120,7 +120,7 @@ def init_mlflow_and_set_execution_ids(gvars):
     gvars.set_experiment_tracking_id(experiment_id)
 
     if gvars.is_restart(): 
-        run_id, run_name = mlflow_.init(run_id=gvars.get_execution_id())
+        run_id, run_name = mlflow_.init(run_id=gvars.get_execution_id(), fm_type=gvars.get_fm_type())
         gvars.set_execution_name(run_name)
         assert run_id == gvars.get_execution_id(), f"Internal error! run_id ({gvars.get_execution_id()}) differs from returned_run_id ({run_id})"
         if gvars.is_verbose():
@@ -128,7 +128,7 @@ def init_mlflow_and_set_execution_ids(gvars):
     else: # new job
         run_name, _ = utl.get_execution_names(global_vars=gvars)
         gvars.set_execution_name(run_name)
-        run_id, returned_run_name = mlflow_.init(run_name=run_name)
+        run_id, returned_run_name = mlflow_.init(run_name=run_name, fm_type=gvars.get_fm_type())
         gvars.set_execution_id(run_id)
         assert run_name == returned_run_name, f"Internal error! run_name ({run_name}) differs from returned_run_name ({returned_run_name})"
         if gvars.is_verbose():
@@ -142,6 +142,7 @@ def init_mlflow_and_set_execution_ids(gvars):
 if __name__ == "__main__":
     args = TrainCLI().parse_args()
     gvars = GlobalVars(
+        fm_type=args.fm_type,
         verbose_level=args.verbose_level, # means no verbose
         mlflow_uri=args.experiment_tracking_uri,
         mlflow_experiment=args.experiment_tracking_name,

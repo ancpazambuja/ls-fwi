@@ -118,6 +118,7 @@ class LoadDataBaseGlobalVars(BaseGlobalVars):
         data_max_samples=-1,
         test_perc=0.1,
         label_id=None,
+        fm_type=None,
         execution_id=None,
         device='cuda:all',
         **kwargs,
@@ -137,6 +138,8 @@ class LoadDataBaseGlobalVars(BaseGlobalVars):
         self.execution_id = execution_id
         self.execution_name = None
         self.label_id = label_id
+        from src.utl.fm_types import validate_fm_type
+        self.fm_type = validate_fm_type(fm_type)
         self.test_perc = test_perc
         self.device = device
         self.timestamp = utl.get_timestamp() 
@@ -160,6 +163,9 @@ class LoadDataBaseGlobalVars(BaseGlobalVars):
     
     def get_data_type(self):
         return self.data
+
+    def get_fm_type(self):
+        return self.fm_type
     
     def get_data_resolution(self):
         return self.data_resolution

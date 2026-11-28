@@ -113,7 +113,7 @@ def init_mlflow_and_set_execution_ids(gvars):
 
     _, run_name = utl.get_execution_names(global_vars=gvars)
     gvars.set_execution_name(run_name)
-    run_id, returned_run_name = mlflow_.init(run_name=run_name)
+    run_id, returned_run_name = mlflow_.init(run_name=run_name, fm_type=gvars.get_fm_type())
     gvars.set_execution_id(run_id)
     assert run_name == returned_run_name, f"Internal error! run_name ({run_name}) differs from returned_run_name ({returned_run_name})"
     if gvars.is_verbose():
@@ -139,6 +139,7 @@ if __name__ == "__main__":
     args = RefitCLI().parse_args()
     print(args)
     gvars = RefitGlobalVars(
+        fm_type=args.fm_type,
         verbose_level=args.verbose_level, # means no verbose
         mlflow_uri=args.experiment_tracking_uri,
         mlflow_experiment=args.experiment_tracking_name,

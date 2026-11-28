@@ -4,6 +4,7 @@ Implementation of mlflow functionality.
 """
 import numpy as np
 import mlflow 
+from mlflow.tracking import MlflowClient
 from src.utl.logging import Log as log
 from src.experiment_tracking.exptrack_interface import ExperimentTrackingAPI as ET_API
 from mlflow.models import infer_signature
@@ -28,8 +29,12 @@ class MLFlow(ET_API):
             log.ok()
 
 
-    def init(self, run_id=None, run_name=None):
+    def init(self, run_id=None, run_name=None, fm_type=None):
         self.basic_init()
+
+        # lineage tag: classify the run by foundation-model type (ADR-0003
+        # pattern). Set at creation and re-asserted on restart (idempotent).
+        fm_tags = {"fm.type": fm_type} if fm_type else None
 
         if run_id is None and run_name is None:
             returned_run_id = None
@@ -42,7 +47,7 @@ class MLFlow(ET_API):
                 returned_run_name = run_name
                 if self.verbose:
                     log.info(f"Creating run by name: {returned_run_name}")
-                    with mlflow.start_run(run_name=returned_run_name) as run:
+                    with mlflow.start_run(run_name=returned_run_name, tags=fm_tags) as run:
                         returned_run_id = run.info.run_id
             else:
                 returned_run_id = run_id
@@ -52,6 +57,8 @@ class MLFlow(ET_API):
                 if len(runs) > 1:
                     log.err(f"Restart error! run id {returned_run_id} is associated to more than one run! ({len(runs)})")
                 returned_run_name = runs[0].info.run_name
+                if fm_type:
+                    MlflowClient(tracking_uri=self.get_uri()).set_tag(returned_run_id, "fm.type", fm_type)
                 if self.verbose:
                     log.info(f"Restart! Using already created run with id {returned_run_id}")
     

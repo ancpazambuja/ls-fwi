@@ -411,38 +411,41 @@ class Utils:
             data = global_vars.get_data_type(),
             label = global_vars.get_label_id(),
             arch = "encdec" if not global_vars.is_transformer() else "transencdec",
-            data_res = global_vars.get_data_resolution()
+            data_res = global_vars.get_data_resolution(),
+            fm = global_vars.get_fm_type()
         )
 
-    def get_execution_names_2(execution_name=None, ts=None, ns=None, data=None, label=None, arch=None, data_res=None):
+    def get_execution_names_2(execution_name=None, ts=None, ns=None, data=None, label=None, arch=None, data_res=None, fm=None):
         if execution_name is None:
             #nsamples
             if ns == -1:
                 ns = "full"
             else:
                 ns = str(ns)
-            gs_execution_name, refit_execution_name = Utils.get_execution_names_aux(ts, ns, data, label, arch, data_res) 
+            gs_execution_name, refit_execution_name = Utils.get_execution_names_aux(ts, ns, data, label, arch, data_res, fm) 
         else:
             gs_execution_name = execution_name
             refit_execution_name = f'REFIT__[none]'
 
         return gs_execution_name, refit_execution_name
 
-    def get_execution_name_suffix(ts=None, ns=None, data=None, label=None, arch=None, data_res=None):
-        return f'{label}_{data}-data_{data_res}-res_{ns}-samples_{arch}-arch_{ts}'
+    def get_execution_name_suffix(ts=None, ns=None, data=None, label=None, arch=None, data_res=None, fm=None):
+        if fm is None:
+            return f'{label}_{data}-data_{data_res}-res_{ns}-samples_{arch}-arch_{ts}'
+        return f'{label}_{data}-data_{data_res}-res_{ns}-samples_{arch}-arch_{fm}-fm_{ts}'
 
-    def get_refit_execution_name(ts=None, ns=None, data=None, label=None, arch=None, data_res=None):
-        suffix = Utils.get_execution_name_suffix(ts=ts, ns=ns, data=data, label=label, arch=arch, data_res=data_res) 
+    def get_refit_execution_name(ts=None, ns=None, data=None, label=None, arch=None, data_res=None, fm=None):
+        suffix = Utils.get_execution_name_suffix(ts=ts, ns=ns, data=data, label=label, arch=arch, data_res=data_res, fm=fm) 
         return f'REFIT__{suffix}'
 
-    def get_gs_execution_name(ts=None, ns=None, data=None, label=None, arch=None, data_res=None):
-        suffix = Utils.get_execution_name_suffix(ts=ts, ns=ns, data=data, label=label, arch=arch, data_res=data_res) 
+    def get_gs_execution_name(ts=None, ns=None, data=None, label=None, arch=None, data_res=None, fm=None):
+        suffix = Utils.get_execution_name_suffix(ts=ts, ns=ns, data=data, label=label, arch=arch, data_res=data_res, fm=fm) 
         return f'GS__{suffix}'
 
 
-    def get_execution_names_aux(ts=None, ns=None, data=None, label=None, arch=None, data_res=None):
-        gs_execution_name = Utils.get_gs_execution_name(ts=ts, ns=ns, data=data, label=label, arch=arch, data_res=data_res) 
-        refit_execution_name = Utils.get_refit_execution_name(ts=ts, ns=ns, data=data, label=label, arch=arch, data_res=data_res) 
+    def get_execution_names_aux(ts=None, ns=None, data=None, label=None, arch=None, data_res=None, fm=None):
+        gs_execution_name = Utils.get_gs_execution_name(ts=ts, ns=ns, data=data, label=label, arch=arch, data_res=data_res, fm=fm) 
+        refit_execution_name = Utils.get_refit_execution_name(ts=ts, ns=ns, data=data, label=label, arch=arch, data_res=data_res, fm=fm) 
         return gs_execution_name, refit_execution_name
         
     def get_train_callbacks(global_vars=None, mlflow_client=None, run=None, is_one_step_training=True, is_inversion=False):

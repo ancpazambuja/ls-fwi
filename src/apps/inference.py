@@ -130,7 +130,7 @@ def create_mlflow_wrapper(uri=None, experiment_name=None, verbose=False):
 #########
 # Create mlflow logging instance and set global vars' run name and run id.
 def create_run(mlflow_=None, run_name=None):
-    run_id, returned_run_name = mlflow_.init(run_name=run_name)
+    run_id, returned_run_name = mlflow_.init(run_name=run_name, fm_type=gvars.get_fm_type())
     gvars.set_execution_id(run_id)
     assert run_name == returned_run_name, f"Internal error! run_name ({run_name}) differs from returned_run_name ({returned_run_name})"
     if gvars.is_verbose():
@@ -150,6 +150,7 @@ if __name__ == "__main__":
     args = InferenceCLI().parse_args()
     print(args)
     gvars = InferenceGlobalVars(
+        fm_type=args.fm_type,
         verbose_level=args.verbose_level,
         mlflow_uri=args.experiment_tracking_uri,
         mlflow_experiment=args.experiment_tracking_name,

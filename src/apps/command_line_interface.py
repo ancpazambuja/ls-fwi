@@ -33,6 +33,12 @@ class LoadDataCLI(CLI):
     """
     def __init__(self,name="TrainCLI"):
         super().__init__(name=name)
+
+        from src.utl.fm_types import FM_TYPES
+        self.cl.add_argument('--fm_type', type=str, default=None,
+                            choices=list(FM_TYPES),
+                            help='foundation-model type (recorded as the fm.type tag); '
+                                 'omit for unclassified runs')
         cl = self.cl
         cl.add_argument('--checkpoint_basedir', type=str,
                             default=None, help='Path where the checkpoint dir will be created.')
