@@ -639,13 +639,19 @@ class RefitTaskProcessing(TaskProcessing):
         y2 = y.reshape((y.shape[0], y.shape[2], y.shape[3]))
         y_hat2 = y_hat.reshape((y_hat.shape[0], y_hat.shape[2], y_hat.shape[3]))
 
-        yy_mae_figs = viewer.yy_view(y=y2, y_hat=y_hat2, loss=mae, samples=list(range(len(mae))),
+        # qualitative figures only: cap the rendered samples (the complete
+        # per-sample arrays are logged as *_values metrics above). Multiscale
+        # test sets hold 4x rows (interleaved versions) and would otherwise
+        # produce a figure taller than matplotlib's 2^16-pixel limit.
+        fig_samples = list(range(min(len(ssim), 8)))
+
+        yy_mae_figs = viewer.yy_view(y=y2, y_hat=y_hat2, loss=mae, samples=fig_samples,
                  vmin=0, vmax=1, colorbar=True, title=label+" MAE - Evaluation")
 
-        yy_mse_figs = viewer.yy_view(y=y2, y_hat=y_hat2, loss=mse, samples=list(range(len(mse))),
+        yy_mse_figs = viewer.yy_view(y=y2, y_hat=y_hat2, loss=mse, samples=fig_samples,
                  vmin=0, vmax=1, colorbar=True, title=label+" MSE - Evaluation")
 
-        yyq_ssim_figs = viewer.yyq_view(y=y2, y_hat=y_hat2, qmap=ssim_qmap, loss=ssim, samples=list(range(len(ssim))),
+        yyq_ssim_figs = viewer.yyq_view(y=y2, y_hat=y_hat2, qmap=ssim_qmap, loss=ssim, samples=fig_samples,
                  vmin=0, vmax=1, colorbar=True, title=label+" SSIM - Evaluation")
 
         mlflow_client.log_figure(run_id, yy_mae_figs, label+"_MAE_EVAL.png")
