@@ -139,12 +139,13 @@ class BuildDeepTomographyModels(BaseBuilder):
         # split purity: every loaded family must resolve to the same Example
         # ids in the same order, so row i is the same Example in all families
         if len(loaded_lists) > 1:
-            ref_names = [f.rsplit('/', 1)[-1] for f in loaded_lists[0][1]]
+            example_id = lambda f: f.rsplit('/', 1)[-1].split('.')[0].rsplit('_', 1)[-1]
+            ref_ids = [example_id(f) for f in loaded_lists[0][1]]
             for prefix, filelist in loaded_lists[1:]:
-                names = [f.rsplit('/', 1)[-1] for f in filelist]
-                assert names == ref_names, \
-                    (f"Split purity violated: family <{prefix}> file basenames differ from "
-                     f"<{loaded_lists[0][0]}> (same Example ids and order expected on this split side)")
+                ids = [example_id(f) for f in filelist]
+                assert ids == ref_ids, \
+                    (f"Split purity violated: family <{prefix}> Example ids differ from "
+                     f"<{loaded_lists[0][0]}> (same ids and order expected on this split side)")
         
         return DeepTomographyModels(models=m, verbose=self.verbose)
 
