@@ -227,11 +227,16 @@ __, __ = preprocess_pipe.transform(data=gvars.get_raw_test_data(), models=gvars.
 #   - selecting samples to view
 #   - generating images in order to log them on mlflow (at the end or execution)
 NSAMPLES = 3
+# bound by the per-family model count: the multiscale data object holds 4x
+# rows (interleaved versions), so the data row count is not an index space
+# into the models arrays
+train_models_n = gvars.get_raw_train_models().get_true_models().get_models().shape[0]
+test_models_n = gvars.get_raw_test_models().get_true_models().get_models().shape[0]
 train_samples = list()
 test_samples = list()
 for i in range(NSAMPLES):
-    train_samples.append(random.randint(0,gvars.get_raw_train_data().get_nmb_of_elems()-1))
-    test_samples.append(random.randint(0,gvars.get_raw_test_data().get_nmb_of_elems()-1))
+    train_samples.append(random.randint(0,train_models_n-1))
+    test_samples.append(random.randint(0,test_models_n-1))
 
 log.info(f"TRAIN SAMPLES = {train_samples}")
 log.info(f"TEST SAMPLES = {test_samples}")
