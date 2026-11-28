@@ -136,17 +136,24 @@ class Data:
         return self.data[DataIdx.HIGHRES_DATA_IDX]
     
     def get_mediumres_data(self):
-        return self.data[DataIdx.MEDIUMRES_DATA_IDX]
+        # entries may be absent (e.g., the multiscale assembly stores a
+        # single interleaved entry at position 0); return None instead of
+        # raising — all consumers guard on `is not None`
+        if len(self.data) > DataIdx.MEDIUMRES_DATA_IDX:
+            return self.data[DataIdx.MEDIUMRES_DATA_IDX]
+        return None
     
     def get_lowres_data(self):
-        return self.data[DataIdx.LOWRES_DATA_IDX]
+        if len(self.data) > DataIdx.LOWRES_DATA_IDX:
+            return self.data[DataIdx.LOWRES_DATA_IDX]
+        return None
     
     def get_nmb_of_elems(self):
         if self.data[DataIdx.HIGHRES_DATA_IDX] is not None:
             ret =  self.data[DataIdx.HIGHRES_DATA_IDX].get_nmb_of_elems()
-        elif self.data[DataIdx.MEDIUMRES_DATA_IDX] is not None:
+        elif len(self.data) > DataIdx.MEDIUMRES_DATA_IDX and self.data[DataIdx.MEDIUMRES_DATA_IDX] is not None:
             ret =  self.data[DataIdx.MEDIUMRES_DATA_IDX].get_nmb_of_elems()
-        elif self.data[DataIdx.LOWRES_DATA_IDX] is not None:
+        elif len(self.data) > DataIdx.LOWRES_DATA_IDX and self.data[DataIdx.LOWRES_DATA_IDX] is not None:
             ret =  self.data[DataIdx.LOWRES_DATA_IDX].get_nmb_of_elems()
         else:
             ret = 0
