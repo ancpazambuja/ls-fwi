@@ -17,13 +17,14 @@ from src.utl.classes import ProjectDirs, BuildDirectories
 
 from src.data.data_builder import BuildDeepTomographyDataAndModels
 from src.data.data import ModelIdx
+from src.utl.fm_types import is_multiscale
 
 from src.experiment_tracking.mlflow_utils import MLFlowUtils as mlflow_utils
 
 #from src.utl.classes import Utils as utl
 #from src.utl.classes import Graph as graph
 
-def load_data_and_models(data=None, data_type=None, data_resolution=None, data_max_samples=None, test_perc=None, seed=None):
+def load_data_and_models(data=None, data_type=None, data_resolution=None, data_max_samples=None, test_perc=None, seed=None, fm_multiscale=False):
 
     if data == 'shallow':
         data_basedir = "/gemini/tg/ntbs/doutorado/5semestre/estudo.orientado/deeptomograph_data/data/"
@@ -43,7 +44,7 @@ def load_data_and_models(data=None, data_type=None, data_resolution=None, data_m
     
     data_and_models_builder = BuildDeepTomographyDataAndModels(
         dirs=dirs, models_mask=models_mask, seed=seed,
-        test_perc=test_perc, max_samples=data_max_samples, verbose=True)
+        test_perc=test_perc, max_samples=data_max_samples, fm_multiscale=fm_multiscale, verbose=True)
     train_data, test_data, train_models, test_models, train_indexes, test_indexes = data_and_models_builder.build(True)
 
 
@@ -234,7 +235,8 @@ class LoadDataGlobalVars(LoadDataBaseGlobalVars):
             data_resolution=self.data_resolution, 
             data_max_samples=self.data_max_samples, 
             test_perc=self.test_perc, 
-            seed=self.seed          
+            seed=self.seed,
+            fm_multiscale=is_multiscale(self.fm_type)          
         )
 
 
@@ -455,7 +457,8 @@ class InferenceGlobalVars(LoadDataBaseGlobalVars):
             data_resolution=self.data_resolution, 
             data_max_samples=self.data_max_samples, 
             test_perc=self.test_perc, 
-            seed=self.seed          
+            seed=self.seed,
+            fm_multiscale=is_multiscale(self.fm_type)          
         )
 
     def is_transformer(self):

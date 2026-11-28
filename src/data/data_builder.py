@@ -121,9 +121,11 @@ class BuildDeepTomographyModels(BaseBuilder):
         log.info(f"BUILDING TRUE MODEL FROM <{self.dirs.get_models_dirname()}>")
 
         m = list()
+        loaded_lists = list()
         for mask, prefix in zip(self.models_mask, models_prefix):
             if mask: 
                 m_list = self._get_filelist(prefix, indexes_list)
+                loaded_lists.append((prefix, m_list))
                 print(f"Models len = {len(m_list)}")
                 print(f"File: {prefix}")
                 m_aux = BuildModels(
@@ -133,6 +135,16 @@ class BuildDeepTomographyModels(BaseBuilder):
             else:
                 m_aux = None
             m.append(m_aux)
+
+        # split purity: every loaded family must resolve to the same Example
+        # ids in the same order, so row i is the same Example in all families
+        if len(loaded_lists) > 1:
+            ref_names = [f.rsplit('/', 1)[-1] for f in loaded_lists[0][1]]
+            for prefix, filelist in loaded_lists[1:]:
+                names = [f.rsplit('/', 1)[-1] for f in filelist]
+                assert names == ref_names, \
+                    (f"Split purity violated: family <{prefix}> file basenames differ from "
+                     f"<{loaded_lists[0][0]}> (same Example ids and order expected on this split side)")
         
         return DeepTomographyModels(models=m, verbose=self.verbose)
 
@@ -292,6 +304,79 @@ class BuildDeepTomographyDeeperDataMock(BaseBuilder):
         return Data(data=data, verbose=self.verbose) 
 
 
+class BuildDeepTomographyDataMockMultiscale(BaseBuilder):
+    """
+    Velocity-model-only multiscale assembly for multiscale foundation-model
+    training (decision 2026-11-28: AE_MR_A = identity pairing v_i -> v_i,
+    equal 1:1:1:1).
+
+    The scale-version source is pluggable: `scale_versions` is a tuple of
+    version names (src/utl/fm_types.SCALE_VERSION_NAMES) resolved through
+    SCALE_VERSION_GETTERS to DeepTomographyModels families. The shipped
+    source is the suave trio: true (model_*), suave (model_suave_*,
+    loaded as the HIGHRES family), suave2 (MEDIUMRES), suave3 (LOWRES).
+
+    For each Example i the four versions are interleaved in a fixed order
+        (true_i, suave_i, suave2_i, suave3_i)
+    so every batch carries all four versions even without batch shuffling
+    (skorch does not shuffle by default). Version membership of row k is
+    therefore k % 4, in SCALE_VERSION_NAMES order — the Refit-stage
+    per-version diagnostics rely on this layout.
+
+    The single SupervisedData entry is stored at position 0 (HIGHRES), so
+    the standard `data_resolution='high'` selector reaches it; the other
+    selector positions do not exist in multiscale mode.
+    """
+
+    SCALE_VERSION_GETTERS = {
+        "true": "get_true_models",
+        "suave": "get_highres_models",
+        "suave2": "get_mediumres_models",
+        "suave3": "get_lowres_models",
+    }
+
+    def __init__(self, dirs=None, models=None, scale_versions=None, z_len_newer_data=680, max_samples=None, verbose=False):
+        super().__init__(dirs=dirs, z_len_newer_data=z_len_newer_data, max_samples=max_samples, verbose=verbose)
+        from src.utl.fm_types import SCALE_VERSION_NAMES
+        self.models = models
+        if scale_versions is None:
+            scale_versions = SCALE_VERSION_NAMES
+        assert isinstance(scale_versions, tuple) and len(scale_versions) >= 1, \
+            f"scale_versions must be a non-empty tuple of {SCALE_VERSION_NAMES}"
+        for name in scale_versions:
+            assert name in self.SCALE_VERSION_GETTERS, \
+                f"Unknown scale version '{name}'; allowed: {tuple(self.SCALE_VERSION_GETTERS)}"
+        self.scale_versions = scale_versions
+
+    def build(self, indexes_list=None):
+        if indexes_list is None:
+            return None
+
+        families = []
+        n = None
+        for name in self.scale_versions:
+            family = getattr(self.models, self.SCALE_VERSION_GETTERS[name])().get_models()
+            if n is None:
+                n = family.shape[0]
+            assert family.shape[0] == n, \
+                f"Split purity violated: family '{name}' has {family.shape[0]} Examples, expected {n}"
+            families.append(family)
+
+        # interleave: rows (true_i, suave_i, suave2_i, suave3_i) — version
+        # membership of row k is k % len(self.scale_versions)
+        stacked_y = np.empty((len(families) * n,) + families[0].shape[1:], dtype=families[0].dtype)
+        stacked_x = np.empty((len(families) * n,) + families[0].shape[1:] + (1,), dtype=families[0].dtype)
+        for pos, family in enumerate(families):
+            stacked_y[pos::len(families)] = family
+            stacked_x[pos::len(families), :, :, 0] = family
+
+        if self.verbose:
+            log.info(f"MULTISCALE assembly: {len(families)} scale versions x {n} Examples = {stacked_y.shape[0]} identity pairs")
+            log.info(f"X shape = {stacked_x.shape}    Y shape = {stacked_y.shape}")
+
+        multiscale = SupervisedData(X=stacked_x, Y=stacked_y)
+        return Data(data=[multiscale], verbose=self.verbose)
+
 
 class BuildDeepTomographyDeeperData(BaseBuilder):
     """
@@ -374,12 +459,20 @@ class BuildDeepTomographyDataAndModels(BaseBuilder):
     """
     Builds an instance of Data (raw data) and DeepTomographyModels.
     """
-    def __init__(self, dirs=None, models_mask=None, test_perc=0.2, z_len_newer_data=680, max_samples=None, seed=None, verbose=False):
+    def __init__(self, dirs=None, models_mask=None, test_perc=0.2, z_len_newer_data=680, max_samples=None, seed=None, fm_multiscale=False, verbose=False):
         super().__init__(dirs=dirs, z_len_newer_data=z_len_newer_data, max_samples=max_samples, verbose=verbose)
         self.models = None
         self.data = None
         self.test_perc = test_perc
         self.seed = seed
+        self.fm_multiscale = fm_multiscale
+        if fm_multiscale:
+            # multiscale assembly needs all four scale-version families
+            if models_mask is not None:
+                for idx in (ModelIdx.TRUE_MODEL_IDX, ModelIdx.HIGHRES_MODEL_IDX,
+                            ModelIdx.MEDIUMRES_MODEL_IDX, ModelIdx.LOWRES_MODEL_IDX):
+                    assert models_mask[idx], \
+                        f"fm_multiscale requires all four scale-version families loaded (models_mask[{idx}] is False)"
         self.models_mask = models_mask
         if models_mask is not None:
             self.data_mask = (models_mask[ModelIdx.HIGHRES_MODEL_IDX], 
@@ -417,6 +510,9 @@ class BuildDeepTomographyDataAndModels(BaseBuilder):
             if (not is_velocity_model_only):
                 log.info(f"[ NEW DATA ] Building Deep Tomography test data...")
                 data_builder = BuildDeepTomographyDeeperData(dirs=self.dirs, data_mask=self.data_mask, models=train_models, z_len_newer_data=self.z_len_newer_data, verbose=self.verbose, max_samples=self.max_samples)
+            elif self.fm_multiscale:
+                log.info(f"[ NEW DATA ] Building multiscale velocity-model-only data (identity pairing)...")
+                data_builder = BuildDeepTomographyDataMockMultiscale(dirs=self.dirs, models=train_models, z_len_newer_data=self.z_len_newer_data, verbose=self.verbose, max_samples=self.max_samples)
             else:
                 log.info(f"[ NEW DATA ] Building Deep Tomography test data (mock)...")
                 data_builder = BuildDeepTomographyDeeperDataMock(dirs=self.dirs, data_mask=self.data_mask, models=train_models, z_len_newer_data=self.z_len_newer_data, verbose=self.verbose, max_samples=self.max_samples)
@@ -428,6 +524,9 @@ class BuildDeepTomographyDataAndModels(BaseBuilder):
             if (not is_velocity_model_only):
                 log.info(f"[ NEW DATA ] Building Deep Tomography test data...")
                 data_builder = BuildDeepTomographyDeeperData(dirs=self.dirs, data_mask=self.data_mask, models=test_models, z_len_newer_data=self.z_len_newer_data, verbose=self.verbose, max_samples=self.max_samples)
+            elif self.fm_multiscale:
+                log.info(f"[ NEW DATA ] Building multiscale velocity-model-only data (identity pairing)...")
+                data_builder = BuildDeepTomographyDataMockMultiscale(dirs=self.dirs, models=test_models, z_len_newer_data=self.z_len_newer_data, verbose=self.verbose, max_samples=self.max_samples)
             else: 
                 log.info(f"[ NEW DATA ] Building Deep Tomography test data (mock)...")
                 data_builder = BuildDeepTomographyDeeperDataMock(dirs=self.dirs, data_mask=self.data_mask, models=test_models, z_len_newer_data=self.z_len_newer_data, verbose=self.verbose, max_samples=self.max_samples)
