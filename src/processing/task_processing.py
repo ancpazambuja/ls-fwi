@@ -54,6 +54,7 @@ from src.processing.ml_models import EncoderDecoder
 from src.processing.ml_models_utils import MLModelsUtils
 
 from src.utl.logging import Log as log
+from src.utl.fm_types import is_multiscale
 
 from src.utl.classes import Utils as utl
 from src.utl.classes import Graph as graph
@@ -516,6 +517,13 @@ class RefitTaskProcessing(TaskProcessing):
                 y=self.cropped_y_test, y_hat=y_hat
             )
 
+            # multiscale FM diagnostics (AE_MR_*): per-version test MSE
+            # (primary = true version) and the blur-response trajectory
+            fm_type = self.g.gvars.get_fm_type()
+            if fm_type is not None and is_multiscale(fm_type):
+                self.log_multiscale_metrics(mlflow_client=mlflow_client, run=run, mse=mse)
+                self.log_blur_trajectory(mlflow_client=mlflow_client, run=run, device=self.device)
+
             torch_model = self.model.module_
             model_size=sum(p.numel() for p in torch_model.parameters())
             self.log_parameters(mlflow_client=mlflow_client, run=run, 
@@ -656,6 +664,75 @@ class RefitTaskProcessing(TaskProcessing):
         mlflow_client.log_param(run_id=run_id, key="_x_train_indexes", value=train_indexes)
         mlflow_client.log_param(run_id=run_id, key="_x_test_indexes", value=test_indexes)
         MLFlowUtils.log_parameters_by_run(mlflow_client=mlflow_client, run=run, params=params)
+
+    def log_multiscale_metrics(self, mlflow_client=None, run=None, mse=None):
+        """Per-version test MSE for multiscale FM runs (decision 2026-11-28).
+
+        The multiscale assembly interleaves the scale versions per Example,
+        so row j of the per-sample metric array belongs to version j % k
+        (SCALE_VERSION_NAMES order; version 0 = true). The primary selection
+        metric is the true-version mean; the other versions are diagnostics.
+        """
+        from src.utl.fm_types import SCALE_VERSION_NAMES
+        k = len(SCALE_VERSION_NAMES)
+        assert len(mse) % k == 0, \
+            f"Multiscale metric layout broken: {len(mse)} test rows is not a multiple of {k}"
+        run_id = run.info.run_id
+        for v, name in enumerate(SCALE_VERSION_NAMES):
+            version_mse = mse[v::k]
+            key = "fm_mse_test_true" if v == 0 else f"fm_mse_test_{name}"
+            mlflow_client.log_metric(run_id=run_id, key=key, value=version_mse.mean())
+            if self.g.verbose:
+                log.info(f"fm metric {key} = {version_mse.mean()}")
+
+    def log_blur_trajectory(self, mlflow_client=None, run=None, device=None, batch_size=64):
+        """Blur-response trajectory ||z(suave_k(m)) - z(m)|| (decision 2026-11-28).
+
+        Encodes each scale version of every test Example with the frozen
+        trained encoder and logs the mean per-example latent L2 distance to
+        the true-version latent (`fm_blurresponse_<version>`, plus `_rel`
+        normalized by ||z(m)||). The actual suave versions are the blur
+        steps — no synthetic filtering.
+        """
+        from src.utl.fm_types import SCALE_VERSION_NAMES
+        from src.processing.ml_models import Encoder
+        import torch
+
+        k = len(SCALE_VERSION_NAMES)
+        x = self.cropped_x_test
+        assert x.shape[0] % k == 0, \
+            f"Multiscale test layout broken: {x.shape[0]} rows is not a multiple of {k}"
+        n = x.shape[0] // k
+        run_id = run.info.run_id
+
+        ae = self.model.module_
+        encoder = Encoder(ae)
+        encoder.to(torch.device(device))
+        encoder.eval()
+
+        def encode(rows):
+            zs = []
+            with torch.no_grad():
+                for start in range(0, len(rows), batch_size):
+                    chunk = torch.as_tensor(rows[start:start + batch_size],
+                                            dtype=torch.float32, device=torch.device(device))
+                    zs.append(encoder(chunk).flatten(1).cpu())
+            return torch.cat(zs, dim=0)
+
+        z_true = encode(x[0::k])
+        z_true_norm = z_true.norm(dim=1)
+        for v in range(1, k):
+            z_v = encode(x[v::k])
+            dist = (z_v - z_true).norm(dim=1)
+            mlflow_client.log_metric(run_id=run_id,
+                                     key=f"fm_blurresponse_{SCALE_VERSION_NAMES[v]}",
+                                     value=dist.mean().item())
+            mlflow_client.log_metric(run_id=run_id,
+                                     key=f"fm_blurresponse_{SCALE_VERSION_NAMES[v]}_rel",
+                                     value=(dist / z_true_norm).mean().item())
+            if self.g.verbose:
+                log.info(f"fm blurresponse {SCALE_VERSION_NAMES[v]}: mean L2 = {dist.mean().item():.6f} "
+                         f"(rel = {(dist / z_true_norm).mean().item():.6f})")
 
 
 class TaskProcessingGlobals:
