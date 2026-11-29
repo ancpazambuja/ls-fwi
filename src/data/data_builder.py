@@ -319,10 +319,14 @@ class BuildDeepTomographyDataMockMultiscale(BaseBuilder):
 
     For each Example i the four versions are interleaved in a fixed order
         (true_i, suave_i, suave2_i, suave3_i)
-    so every batch carries all four versions even without batch shuffling
-    (skorch does not shuffle by default). Version membership of row k is
-    therefore k % 4, in SCALE_VERSION_NAMES order — the Refit-stage
-    per-version diagnostics rely on this layout.
+    which fixes the canonical row -> version layout: row k belongs to
+    version k % 4, in SCALE_VERSION_NAMES order. The Refit-stage
+    per-version diagnostics (fm_mse_test_*, fm_blurresponse_*) slice by
+    this layout on the test side, which is never shuffled (predict runs
+    in order). Training itself shuffles rows every epoch
+    (SkorchEncoderDecoderModelBuilder sets iterator_train__shuffle=True),
+    so minibatches mix versions randomly and the 1:1:1:1 balance holds in
+    expectation over an epoch, not per batch.
 
     The single SupervisedData entry is stored at position 0 (HIGHRES), so
     the standard `data_resolution='high'` selector reaches it; the other
