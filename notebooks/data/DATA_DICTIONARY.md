@@ -187,3 +187,43 @@ SSIM 0.89–0.91).
    difficulty-mismatched and the gap is inflated. The fair form is a
    per-model paired comparison against the refit's metrics for
    [1, 10, 20] (final-experiments checklist).
+
+## Multiscale FM metrics (`fm_*`) — added 2026-11-29
+
+Logged by the Refit stage only when `fm.type` is multiscale (`AE_MR_*`,
+`VAE_MR_*`). The multiscale assembly interleaves the four scale versions per
+Example on **both** split sides (train and test): row `j` belongs to version
+`j % 4` in `SCALE_VERSION_NAMES` order — `true, suave, suave2, suave3`
+(`src/utl/fm_types.py`). Identity pairing: X = Y (each version maps to
+itself), 1:1:1:1.
+
+| Metric | Meaning |
+|---|---|
+| `fm_mse_test_true` | **Primary selection metric**: test MSE on the true-version rows only (the SR-comparable number) |
+| `fm_mse_test_suave{,2,3}` | Diagnostics: test MSE per scale version |
+| `fm_blurresponse_suave{,2,3}` | Blur-response trajectory: mean per-example latent L2 between the frozen trained encoder's output for the k-th smoothed version and for the true model: `‖z(suave_k(m)) − z(m)‖` |
+| `fm_blurresponse_*_rel` | Same divided by `‖z(m)‖` (scale-free; the right form for cross-run comparison) |
+
+### Metric-name eras (important for comparisons)
+
+- **Oct-2026 campaign refits** (pre-repo lineage): `mse_mean_test_set`,
+  `mse_values`, ... (18 keys, no per-sample value streams).
+- **Repo-lineage refits** (code as of the Nov-16 initial commit; first
+  exercised by the 2026-11-28 AE_MR_A smoke): `_mse_mean_test_set`,
+  `_mse_values`, ... (`log_evaluation_results` with empty `label`).
+- On a **multiscale** run, `_mse_mean_test_set` **pools all four versions**
+  and is NOT comparable to the SR campaign's `mse_mean_test_set`
+  (true-only). The SR-comparable number is `fm_mse_test_true`.
+
+### `fm_blurresponse_*` provenance and limits
+
+Designed for this study; no published precedent found (searched 2026-11-29).
+It is an instance of representation-stability probing — denoising AE
+(Vincent et al., ICML 2008), contractive AE (Rifai et al., ICML 2011),
+spectral bias / F-Principle (Rahaman et al. 2019; Xu et al. 2019), and the
+latent-space inversion literature (Mosser et al. 2020; 2026
+diffusion/score-based FWI). The blur steps are the dataset's own
+`model_suave*` families (the exact bandwidth degradation an FWI initial
+model has), not synthetic filtering. It probes the **encoder only** (a
+through-the-generator variant is possible follow-up) and is a **diagnostic,
+not a selection metric** — selection stays on `fm_mse_test_true`.
