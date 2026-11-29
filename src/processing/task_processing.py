@@ -1317,6 +1317,14 @@ class InversionTaskProcessing(InferenceTaskProcessing):
                 if grid['latent_init'] == "trained":
                     latent_row = latent_example_idx * row_scale
                     self.inversion.module_.set_latent(self.predict(self.encoder,self.cropped_x[latent_row:latent_row+1]))
+
+                elif grid['latent_init'] == "trained_lowres":
+                    # FWI-style init: encode the low-resolution (suave3) version
+                    # of the target Example itself — the smoothed initial model
+                    # an FWI loop would start from. Requires multiscale data.
+                    assert row_scale > 1, "latent_init='trained_lowres' requires multiscale data"
+                    lowres_row = idx * row_scale + (row_scale - 1)
+                    self.inversion.module_.set_latent(self.predict(self.encoder,self.cropped_x[lowres_row:lowres_row+1]))
     
                 row = idx * row_scale
                 x_test = self.cropped_x_test[row:row+1]

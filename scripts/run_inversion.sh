@@ -52,8 +52,8 @@ require_env REFIT_EXPERIMENT "MLflow experiment containing REFIT_RUN_ID"
 require_env SEED "SEED (must match the refit run seed)"
 
 case "$LATENT_INIT" in
-    random|randomn|zeros|trained) : ;;
-    *) die "LATENT_INIT must be random | randomn | zeros | trained (got '$LATENT_INIT')" ;;
+    random|randomn|zeros|trained|trained_lowres) : ;;
+    *) die "LATENT_INIT must be random | randomn | zeros | trained | trained_lowres (got '$LATENT_INIT')" ;;
 esac
 
 # ---- guards -------------------------------------------------------------------
