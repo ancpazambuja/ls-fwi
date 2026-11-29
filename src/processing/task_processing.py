@@ -54,7 +54,7 @@ from src.processing.ml_models import EncoderDecoder
 from src.processing.ml_models_utils import MLModelsUtils
 
 from src.utl.logging import Log as log
-from src.utl.fm_types import is_multiscale
+from src.utl.fm_types import is_multiscale, SCALE_VERSION_NAMES
 
 from src.utl.classes import Utils as utl
 from src.utl.classes import Graph as graph
@@ -1297,7 +1297,15 @@ class InversionTaskProcessing(InferenceTaskProcessing):
             self.cropped_x, self.cropped_y, self.cropped_x_test, self.cropped_y_test = self.crop_data(device=None)
 
 
-            latent_idx = self.g.gvars.get_latent_init_idx()
+            latent_example_idx = self.g.gvars.get_latent_init_idx()
+
+            # Example indices for the SR campaign's three difficult targets.
+            # Under the multiscale layout each Example owns 4 consecutive rows
+            # (row = 4*example + version), so the true-model row of Example i
+            # is 4*i; SR runs keep scale=1 (rows are Examples). Logged
+            # indices stay Example ids for comparability.
+            fm_type_ = self.g.gvars.get_fm_type()
+            row_scale = len(SCALE_VERSION_NAMES) if (fm_type_ and is_multiscale(fm_type_)) else 1
 
             models_to_invert = [1, 10, 20]
             inverted_models = dict()
@@ -1307,10 +1315,12 @@ class InversionTaskProcessing(InferenceTaskProcessing):
                 self.inversion.initialize() # construct a new inversion object
 
                 if grid['latent_init'] == "trained":
-                    self.inversion.module_.set_latent(self.predict(self.encoder,self.cropped_x[latent_idx:latent_idx+1]))
+                    latent_row = latent_example_idx * row_scale
+                    self.inversion.module_.set_latent(self.predict(self.encoder,self.cropped_x[latent_row:latent_row+1]))
     
-                x_test = self.cropped_x_test[idx:idx+1]
-                y_test = self.cropped_y_test[idx:idx+1]
+                row = idx * row_scale
+                x_test = self.cropped_x_test[row:row+1]
+                y_test = self.cropped_y_test[row:row+1]
                 self.inversion.partial_fit(x_test, y_test) # it is important to not call inversion.initialize() again after set_latent()
     
                 # Generate from inverted latent

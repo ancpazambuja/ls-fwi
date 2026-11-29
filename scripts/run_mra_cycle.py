@@ -43,6 +43,7 @@ KERNELS = [3, 5, 7, 9]                    # 13x13 dropped per user decision (202
                                           # list — gs_state/refits will pick it up unchanged.
 SEEDS = [7, 79, 181, 307, 433, 571, 701, 853, 997, 1129]
 GPUS = [0, 1, 2, 3]
+GEMINI_MODELS_DIR = "/gemini/tg/ntbs/doutorado/5semestre/estudo.orientado/deeptomograph_data/models"
 FM_TYPE = "AE_MR_A"
 STALE_S = 12 * 3600  # a gs parent without BEST index older than this is relaunched
 
@@ -143,15 +144,22 @@ def run_gs(kernel):
 
 
 def refit_done(kernel, seed):
+    return finished_refit_run_id(kernel, seed) is not None
+
+
+def finished_refit_run_id(kernel, seed):
+    """Run id of the latest FINISHED AE_MR_A refit for this kernel/seed, else None."""
     want = f"REFIT__ENCDEC_REFIT_high_{kernel}x{kernel}_deeper_seed{seed}"
+    best = None
     for r in runs_in(f"encdec.highres.refit.seed.{seed}"):
         tags = tags_of(r)
         if tags.get("fm.type") != FM_TYPE:
             continue
         name = tags.get("run_name") or r["info"].get("run_name") or ""
         if name.startswith(want) and r["info"]["status"] == "FINISHED":
-            return True
-    return False
+            if best is None or r["info"]["start_time"] > best["info"]["start_time"]:
+                best = r
+    return best["info"]["run_id"] if best else None
 
 
 def run_refit(kernel, seed, best_run_id, gpu):
@@ -169,13 +177,34 @@ def run_refit(kernel, seed, best_run_id, gpu):
     log(f"refit K={kernel} seed={seed}: DONE")
 
 
+def run_downstream(kernel, seed, refit_run_id, gpu):
+    """Pilot downstream: inference then inversion from a FINISHED refit."""
+    env = launcher_env(ARCH="encdec", RES="high", DATASET="deep", SEED=seed,
+                       K=kernel, FM_TYPE=FM_TYPE,
+                       REFIT_RUN_ID=refit_run_id,
+                       REFIT_EXPERIMENT=f"encdec.highres.refit.seed.{seed}",
+                       MODEL_PATH=GEMINI_MODELS_DIR,
+                       DEVICE="cuda:all", CUDA_ID=gpu)
+    for stage, script in (("inference", "scripts/run_inference.sh"),
+                          ("inversion", "scripts/run_inversion.sh")):
+        log(f"downstream {stage} K={kernel} seed={seed}: launching (refit {refit_run_id[:8]})")
+        subprocess.run(["bash", script], cwd=REPO, check=True, env=env,
+                       stdout=open(os.path.join(REPO, "experiments",
+                                                f"mra_{stage}_5x5_seed{seed}.log"), "w"),
+                       stderr=subprocess.STDOUT)
+        log(f"downstream {stage} K={kernel} seed={seed}: DONE")
+
+
 def main():
     only_gs = "--gs-only" in sys.argv
-    log(f"=== AE_MR_A cycle start (kernels={KERNELS}, seeds={SEEDS}) ===")
+    pilot = "--pilot" in sys.argv
+    kernels = [5] if pilot else KERNELS
+    seeds = [7, 79, 571] if pilot else SEEDS
+    log(f"=== AE_MR_A {'pilot' if pilot else 'cycle'} start (kernels={kernels}, seeds={seeds}) ===")
 
     # ---- phase 1: one gs execution per kernel size (sequential; each uses all GPUs)
     best_ids = {}
-    for kernel in KERNELS:
+    for kernel in kernels:
         while True:
             state, parent = gs_state(kernel)
             if state == "done":
@@ -204,7 +233,7 @@ def main():
         return
 
     # ---- phase 2: 50 refits, 4 concurrent (one per GPU), campaign kernels first
-    jobs = [(k, s) for k in KERNELS for s in SEEDS]
+    jobs = [(k, s) for k in kernels for s in seeds]
     jobs = [(k, s) for (k, s) in jobs if not refit_done(k, s)]
     log(f"phase 2: {len(jobs)} refits to run")
     gpu_queue = list(GPUS)
@@ -229,6 +258,14 @@ def main():
 
     with ThreadPoolExecutor(max_workers=len(GPUS)) as pool:
         list(pool.map(worker, jobs))
+    if pilot:
+        log("phase 3: pilot downstream (inference + inversion, sequential on gpu 0)")
+        for seed in seeds:
+            rid = finished_refit_run_id(5, seed)
+            if rid is None:
+                log(f"downstream seed={seed}: no FINISHED 5x5 refit found, skipping")
+                continue
+            run_downstream(5, seed, rid, GPUS[0])
     log("=== AE_MR_A cycle complete ===")
 
 
