@@ -37,7 +37,9 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 URI = "http://gr14sm02.ep.petrobras.com.br:31947/api/2.0/mlflow"
 GS_EXPERIMENT = "encdec.highres.gs.seed.0"
 LR_ORDER = [0.01, 0.001, 0.0001, 0.0005]  # order of param_grid_base['lr']
-KERNELS = [3, 5, 7, 9, 13]                # campaign order: 3/5/7 fed the inversion study
+KERNELS = [13, 3, 5, 7, 9]                # phase-1 order: 13x13 first (its gs is the one
+                                          # usually already running); 3/5/7 first among the
+                                          # rest — they fed the SR inversion campaign
 SEEDS = [7, 79, 181, 307, 433, 571, 701, 853, 997, 1129]
 GPUS = [0, 1, 2, 3]
 FM_TYPE = "AE_MR_A"
