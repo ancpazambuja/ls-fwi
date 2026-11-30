@@ -474,7 +474,14 @@ class Utils:
         else: # client api
             gs_mlflow_logger_cb = MlflowLogger(run, mlflow_client, create_artifact=False, log_on_epoch_end=True)
 
-        refit_mlflow_logger_cb = MlflowLogger(run, mlflow_client, create_artifact=False, log_on_epoch_end=True)
+        # Inversion targets optimize the latent for max_epochs each; the
+        # per-epoch REST mirror at fleet concurrency (~33 apps) saturates
+        # the tracking server and throttles every job ~6x. The final-eval
+        # metrics are logged by the app itself, so the per-epoch mirror is
+        # disabled for inversion runs (refits keep it: they are
+        # compute-bound and the curve is useful there).
+        refit_mlflow_logger_cb = MlflowLogger(run, mlflow_client, create_artifact=False,
+                                              log_on_epoch_end=not is_inversion)
         refit_checkpoint_cb = MLModelsUtils.get_skorch_checkpoint_callback(
                             fn_prefix=f"{refit_checkpoint_callback_fn_prefix}__",
                             dirname=global_vars.get_dirs().get_results_dirname(),
