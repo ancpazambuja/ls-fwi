@@ -1488,6 +1488,16 @@ class InversionTaskProcessing(InferenceTaskProcessing):
             if grid['latent_init'] == "trained":
                 latent_row = latent_example_idx * row_scale
                 init_latent = self.predict(self.encoder,self.cropped_x[latent_row:latent_row+1])
+            elif grid['latent_init'] == "trained_lowres_train":
+                # Smooth-start ablation: encode the suave3 (lowres) version of
+                # the TRAIN-stack example latent_example_idx — a smooth model
+                # that is NOT the target's own suave3 (that is
+                # 'trained_lowres'). Isolates the effect of starting smooth
+                # from the effect of knowing the target (the FWI
+                # cycle-skipping analogue). Requires multiscale data.
+                assert row_scale > 1, "latent_init='trained_lowres_train' requires multiscale data"
+                lowres_row = latent_example_idx * row_scale + (row_scale - 1)
+                init_latent = self.predict(self.encoder, self.cropped_x[lowres_row:lowres_row+1])
 
             models_to_invert = [1, 10, 20]
             inverted_models = dict()

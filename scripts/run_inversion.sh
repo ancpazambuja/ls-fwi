@@ -13,7 +13,10 @@
 # Knobs:
 #   ARCH [encdec] RES [high] DATASET [deep]
 #   K              optional, included in the label only
-#   LATENT_INIT    random | randomn | zeros | trained | trained_lowres [trained]
+#   LATENT_INIT    random | randomn | zeros | trained | trained_lowres |
+#                  trained_lowres_train                     [trained]
+#                  ('trained_lowres': the target's own suave3;
+#                   'trained_lowres_train': suave3 of TRAIN example LATENT_IDX)
 #   LATENT_IDX     train-example index for 'trained'         [10]
 #   LR             Adam learning rate for the latent         [0.001]
 #   MAX_EPOCHS     latent-optimization iterations            [1000]
@@ -57,8 +60,8 @@ require_env REFIT_EXPERIMENT "MLflow experiment containing REFIT_RUN_ID"
 require_env SEED "SEED (must match the refit run seed)"
 
 case "$LATENT_INIT" in
-    random|randomn|zeros|trained|trained_lowres) : ;;
-    *) die "LATENT_INIT must be random | randomn | zeros | trained | trained_lowres (got '$LATENT_INIT')" ;;
+    random|randomn|zeros|trained|trained_lowres|trained_lowres_train) : ;;
+    *) die "LATENT_INIT must be random | randomn | zeros | trained | trained_lowres | trained_lowres_train (got '$LATENT_INIT')" ;;
 esac
 
 # ---- guards -------------------------------------------------------------------

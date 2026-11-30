@@ -514,14 +514,15 @@ class GeneratorInversion(nn.Module):
         # Initialize latent model
         if latent_value is not None:
             latent = torch.as_tensor( latent_value, dtype=torch.float32)
-        elif latent_init == 'zeros' or latent_init == 'trained' or latent_init == 'trained_lowres':
+        elif latent_init in ('zeros', 'trained', 'trained_lowres', 'trained_lowres_train'):
+            # start from zeros; set_latent() overrides before optimization
             latent = torch.zeros(latent_shape)
         elif latent_init == 'random':
             latent = torch.rand(latent_shape)
         elif latent_init == 'randomn':
             latent = torch.randn(latent_shape)
         else:
-            raise ValueError("latent_init must be one of (random, zeros)") 
+            raise ValueError("latent_init must be one of (random, randomn, zeros, trained, trained_lowres, trained_lowres_train)")
 
         self.latent = nn.Parameter(latent)
 

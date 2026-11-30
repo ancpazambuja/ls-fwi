@@ -3,7 +3,9 @@
 # run_inversion_lr_grid.sh — full inversion grid for the MR pilot (all 4 GPUs)
 # =============================================================================
 # Grid: LR x LATENT_INIT x MAX_EPOCHS x refit seed — SR-parity sweep
-# (SR used 5 LRs x 4 inits x 4 epochs) plus the MR-only trained_lowres init.
+# (SR used 5 LRs x 4 inits x 4 epochs) plus the MR-only inits:
+# trained_lowres (target's own suave3) and trained_lowres_train (suave3 of
+# TRAIN example LATENT_IDX — the smooth-start ablation).
 # Everything else stays at the clean pilot operating point:
 #   LATENT_IDX=10 (default), ARCH=encdec RES=high DATASET=deep FM_TYPE=AE_MR_A.
 #
@@ -21,7 +23,7 @@ OOD=/gemini/tg/ntbs/doutorado/5semestre/estudo.orientado/deeptomograph_data/ood_
 LOGD="$HREPO/experiments/inversion/logs/grid"
 
 LRS="${LRS:-0.001 0.01 0.1 0.5 1.0}"
-INITS="${INITS:-random randomn zeros trained trained_lowres}"
+INITS="${INITS:-random randomn zeros trained trained_lowres trained_lowres_train}"
 EPS="${EPS:-50 100 500 1000}"
 SEEDS="${SEEDS:-7 79 571}"
 NGPU="${NGPU:-4}"

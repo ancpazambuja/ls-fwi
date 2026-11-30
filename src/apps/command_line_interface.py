@@ -94,7 +94,7 @@ class InversionCLI(InferenceCLI):
         cl.add_argument('--latent_init_idx', type=int,
                             default=0, help='EncoderDecoder-training-set-example index for initializing the latent space before inversion')
         cl.add_argument('--latent_init', type=str,
-                            default="undefined", help='latent_init must be in (random, randomn, zeros, trained)')
+                            default="undefined", help='latent_init must be in (random, randomn, zeros, trained, trained_lowres, trained_lowres_train)')
         cl.add_argument('--lr', type=float,
                             default=0.1, help='learning rate for inversion')
 
