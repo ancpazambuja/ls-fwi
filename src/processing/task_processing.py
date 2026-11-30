@@ -740,6 +740,55 @@ class RefitTaskProcessing(TaskProcessing):
                 log.info(f"fm blurresponse {SCALE_VERSION_NAMES[v]}: mean L2 = {dist.mean().item():.6f} "
                          f"(rel = {(dist / z_true_norm).mean().item():.6f})")
 
+    def log_latent_interpolation(self, mlflow_client=None, run=None, encoder=None):
+        """Interpolation/extrapolation test across the scale-version ladder.
+
+        For each test Example: walk the straight line in latent space from
+        z(suave3) (lowres) to z(true) and project the intermediate versions'
+        latents (suave, suave2) onto it:
+          fm_interp_alpha_<v>    projection parameter (0 = at lowres, 1 = at
+                                 true; inside (0,1) = the path passes through
+                                 that version's region; <0 or >1 = the path
+                                 only reaches it by extrapolation)
+          fm_interp_perp_<v>     perpendicular distance from the version's
+                                 latent to the line
+          fm_interp_perp_rel_<v> perpendicular / ||z(true)-z(lowres)|| (the
+                                 scale-free form to compare across runs)
+        "Passes through or near" = alpha in (0,1) with small perp_rel, and
+        suave2's alpha below suave's (bandwidth ordering along the path).
+        """
+        from src.utl.fm_types import SCALE_VERSION_NAMES
+
+        k = len(SCALE_VERSION_NAMES)
+        x = self.cropped_x_test
+        assert x.shape[0] % k == 0, \
+            f"Multiscale test layout broken: {x.shape[0]} rows is not a multiple of {k}"
+        Z = self.predict(encoder, x)
+        Z = Z.reshape(Z.shape[0], -1)
+        z = {name: Z[v::k] for v, name in enumerate(SCALE_VERSION_NAMES)}
+        d = z["true"] - z["suave3"]
+        dd = (d * d).sum(axis=1)
+        dd[dd == 0] = 1e-12
+        seg_norm = np.linalg.norm(d, axis=1)
+        run_id = run.info.run_id
+
+        for v in ("suave", "suave2"):
+            w = z[v] - z["suave3"]
+            alpha = (w * d).sum(axis=1) / dd
+            perp_norm = np.linalg.norm(w - alpha[:, None] * d, axis=1)
+            rel = perp_norm / np.maximum(seg_norm, 1e-12)
+            for name, arr in ((f"fm_interp_alpha_{v}", alpha),
+                              (f"fm_interp_perp_{v}", perp_norm),
+                              (f"fm_interp_perp_rel_{v}", rel)):
+                mlflow_client.log_metric(run_id, key=f"{name}_mean", value=float(arr.mean()))
+                for i, val in enumerate(arr):
+                    mlflow_client.log_metric(run_id, key=f"{name}_values", value=float(val), step=i)
+            frac_inside = float(np.mean((alpha > 0) & (alpha < 1)))
+            mlflow_client.log_metric(run_id, key=f"fm_interp_inside_{v}", value=frac_inside)
+            if self.g.verbose:
+                log.info(f"fm interpolation {v}: alpha mean={alpha.mean():.3f} "
+                         f"(inside (0,1): {frac_inside:.0%}), perp_rel mean={rel.mean():.3f}")
+
 
 class TaskProcessingGlobals:
     """
@@ -830,6 +879,13 @@ class InferenceTaskProcessing(RefitTaskProcessing):
             # Evaluate and log results in mlflow
             mse, mae, ssim, _ = self.eval_autoencoder(mlflow_client, run, self.model)
             mse, mae, ssim, _ = self.eval_generator(mlflow_client, run, self.generator, self.encoder)
+
+            # Multiscale diagnostic: does the straight latent path from the
+            # lowres version to the true model pass through/near the other
+            # scale versions of the same Example?
+            fm_type = self.g.gvars.get_fm_type()
+            if fm_type is not None and is_multiscale(fm_type):
+                self.log_latent_interpolation(mlflow_client=mlflow_client, run=run, encoder=self.encoder)
 
             p_diff = self.eval_latent_space_smoothness(mlflow_client, run, self.generator, self.encoder,num_interpolations=15)
             _ = self.eval_latent_space_smoothness(mlflow_client, run, self.generator, self.encoder,num_interpolations=15, extrapolate=True)
