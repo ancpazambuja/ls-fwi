@@ -557,6 +557,7 @@ class InversionGlobalVars(InferenceGlobalVars):
             latent_init=None,
             latent_init_idx=None,
             lr=None,
+            invert_targets="1,10,20",
             **kwargs
         ):
         kwargs['name'] = 'InversionGlobalVars'
@@ -567,6 +568,7 @@ class InversionGlobalVars(InferenceGlobalVars):
         self.latent_init = latent_init
         self.latent_init_idx = latent_init_idx
         self.lr = lr
+        self.invert_targets = invert_targets
 
         self.training_history = dict()
 
@@ -581,6 +583,9 @@ class InversionGlobalVars(InferenceGlobalVars):
 
     def get_latent_init_idx(self):
         return self.latent_init_idx
+
+    def get_invert_targets(self):
+        return self.invert_targets
 
     def get_training_history(self):
         return self.training_history

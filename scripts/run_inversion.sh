@@ -20,6 +20,9 @@
 #   LATENT_IDX     train-example index for 'trained'         [10]
 #   LR             Adam learning rate for the latent         [0.001]
 #   MAX_EPOCHS     latent-optimization iterations            [1000]
+#   TARGETS        "all" | comma list of test-Example idx    [1,10,20]
+#                  ('all' = final-eval protocol: the main metric covers the
+#                   whole held-out test set; figures stay on {1,10,20}+OOD)
 #   OOD_NPZ        optional .npz with OOD model ladders      []
 #                  (Marmousi/Sigsbee, scripts/prepare_ood_models.py): they get
 #                  the same history/eval figures under the 'inversion_ood'
@@ -47,6 +50,7 @@ LR="${LR:-0.001}"
 MAX_EPOCHS="${MAX_EPOCHS:-1000}"
 MODEL_PATH="${MODEL_PATH:-$MODEL_LOAD_PATH}"
 OOD_NPZ="${OOD_NPZ:-}"
+TARGETS="${TARGETS:-1,10,20}"
 FM_TYPE="${FM_TYPE:-}"
 INV_EXPERIMENT="${INV_EXPERIMENT:-${ARCH}.${RES}res.inversion}"
 DEVICE="${DEVICE:-cuda:all}"
@@ -94,6 +98,7 @@ APP_ARGS=(--model_path="$MODEL_PATH"
           --model_arch="$ARCH" --seed="$SEED"
           --fm_type="$FM_TYPE"
           --ood_npz="$OOD_NPZ"
+          --invert_targets="$TARGETS"
           --max_epochs="$MAX_EPOCHS" --lr="$LR"
           --latent_init="$LATENT_INIT" --latent_init_idx="$LATENT_IDX"
           --device="$DEVICE" --verbose_level="$VERBOSE_LEVEL")

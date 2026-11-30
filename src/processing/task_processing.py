@@ -607,7 +607,7 @@ class RefitTaskProcessing(TaskProcessing):
 
         return  metric_individual, quality_map
 
-    def log_evaluation_results(self, mlflow_client=None, run=None, label="", mae=None, mse=None, ssim=None, ssim_qmap=None, y=None, y_hat=None):
+    def log_evaluation_results(self, mlflow_client=None, run=None, label="", mae=None, mse=None, ssim=None, ssim_qmap=None, y=None, y_hat=None, fig_samples=None):
         assert y.shape == y_hat.shape, f"y and y_hat must be the same size! y.shape = {y.shape} and y_hat.shape = {y_hat.shape}"
         assert y.shape[0] == len(mae), f"y and mse must be the same size! len(y) = {y.shape[0]} and len(mse) = {len(mae)}"
         assert y.shape[0] == len(mse), f"y and mse must be the same size! len(y) = {y.shape[0]} and len(mse) = {len(mse)}"
@@ -643,15 +643,18 @@ class RefitTaskProcessing(TaskProcessing):
         # per-sample arrays are logged as *_values metrics above). Under MR
         # the OOD ladders (Marmousi/Sigsbee) are appended at the end of the
         # test stack — show the first rows and the OOD rows at the end so
-        # they appear in the ae/gen figures.
-        if len(ssim) <= 8:
-            fig_samples = list(range(len(ssim)))
-        else:
-            fm_type_ = self.g.gvars.get_fm_type()
-            if fm_type_ and is_multiscale(fm_type_) and len(ssim) % 4 == 0:
-                fig_samples = list(range(4)) + list(range(len(ssim) - 8, len(ssim)))
+        # they appear in the ae/gen figures. Callers may pin the rendered
+        # samples explicitly (the final-eval protocol renders only the
+        # canonical {1, 10, 20}).
+        if fig_samples is None:
+            if len(ssim) <= 8:
+                fig_samples = list(range(len(ssim)))
             else:
-                fig_samples = list(range(8))
+                fm_type_ = self.g.gvars.get_fm_type()
+                if fm_type_ and is_multiscale(fm_type_) and len(ssim) % 4 == 0:
+                    fig_samples = list(range(4)) + list(range(len(ssim) - 8, len(ssim)))
+                else:
+                    fig_samples = list(range(8))
 
         yy_mae_figs = viewer.yy_view(y=y2, y_hat=y_hat2, loss=mae, samples=fig_samples,
                  vmin=0, vmax=1, colorbar=True, title=label+" MAE - Evaluation")
@@ -1482,6 +1485,34 @@ class InversionTaskProcessing(InferenceTaskProcessing):
             fm_type_ = self.g.gvars.get_fm_type()
             row_scale = len(SCALE_VERSION_NAMES) if (fm_type_ and is_multiscale(fm_type_)) else 1
 
+            # ---- target list ------------------------------------------------
+            # Positional test-Example indices. 'all' inverts every test
+            # Example (the final-eval protocol: the main metric is computed
+            # over the whole held-out set); otherwise a comma-separated list.
+            # Backpropagation-history figures stay limited to the canonical
+            # {1, 10, 20} (+ the OOD models) regardless of the target count.
+            targets_spec = self.g.gvars.get_invert_targets()
+            n_test_examples = self.cropped_x_test.shape[0] // row_scale
+            if str(targets_spec).strip().lower() == "all":
+                models_to_invert = list(range(n_test_examples))
+                fig_idx_set = {1, 10, 20}
+            else:
+                models_to_invert = [int(v) for v in str(targets_spec).split(",")]
+                fig_idx_set = set(models_to_invert)
+
+            # suave3 (lowres) image of one Example, cropped like the stacks —
+            # used by the lowres inits when the data stack is single-scale
+            # (SR): the suave families are loaded as models even though the
+            # identity stack holds only the true models.
+            def _lowres_family_img(split, idx):
+                models = self.g.gvars.get_raw_train_models() if split == "train" \
+                    else self.g.gvars.get_raw_test_models()
+                arr = models.get_lowres_models().get_models()[idx]
+                nz_cut = self.model_data_size['nz_cut']
+                nx_cut = self.model_data_size['nx_cut']
+                return torch.as_tensor(
+                    np.asarray(arr[:nz_cut, :nx_cut], dtype=np.float32)[None, None])
+
             # 'trained' init latent: shared by every target (train-stack
             # example latent_example_idx, encoded once).
             init_latent = None
@@ -1490,16 +1521,17 @@ class InversionTaskProcessing(InferenceTaskProcessing):
                 init_latent = self.predict(self.encoder,self.cropped_x[latent_row:latent_row+1])
             elif grid['latent_init'] == "trained_lowres_train":
                 # Smooth-start ablation: encode the suave3 (lowres) version of
-                # the TRAIN-stack example latent_example_idx — a smooth model
-                # that is NOT the target's own suave3 (that is
-                # 'trained_lowres'). Isolates the effect of starting smooth
-                # from the effect of knowing the target (the FWI
-                # cycle-skipping analogue). Requires multiscale data.
-                assert row_scale > 1, "latent_init='trained_lowres_train' requires multiscale data"
-                lowres_row = latent_example_idx * row_scale + (row_scale - 1)
-                init_latent = self.predict(self.encoder, self.cropped_x[lowres_row:lowres_row+1])
+                # the TRAIN example latent_example_idx — a smooth model that
+                # is NOT the target's own suave3 (that is 'trained_lowres').
+                # Isolates the effect of starting smooth from the effect of
+                # knowing the target (the FWI cycle-skipping analogue).
+                if row_scale > 1:
+                    lowres_row = latent_example_idx * row_scale + (row_scale - 1)
+                    img = self.cropped_x[lowres_row:lowres_row+1]
+                else:
+                    img = _lowres_family_img("train", latent_example_idx)
+                init_latent = self.predict(self.encoder, img)
 
-            models_to_invert = [1, 10, 20]
             inverted_models = dict()
 
             for idx in models_to_invert:
@@ -1511,12 +1543,17 @@ class InversionTaskProcessing(InferenceTaskProcessing):
                     # initial model an FWI loop would start from. The
                     # target's versions live in the TEST stack (row =
                     # 4*idx + version); the train stack holds a different
-                    # Example set. Requires multiscale data.
+                    # Example set.
                     lowres_img = self.cropped_x_test[row + row_scale - 1: row + row_scale]
+                else:
+                    # SR: single-scale stack — take the target's suave3 image
+                    # from the loaded model families instead.
+                    lowres_img = _lowres_family_img("test", idx)
                 inverted_models[idx] = self._invert_single(
                     mlflow_client=mlflow_client, run=run, grid=grid, label=str(idx),
                     x=self.cropped_x_test[row:row+1], y=self.cropped_y_test[row:row+1],
-                    init_latent=init_latent, lowres_img=lowres_img)
+                    init_latent=init_latent, lowres_img=lowres_img,
+                    log_history=(idx in fig_idx_set))
 
             # OOD targets (Marmousi/Sigsbee): the identical treatment — same
             # init logic, same backpropagation-history figures — but their
@@ -1551,7 +1588,8 @@ class InversionTaskProcessing(InferenceTaskProcessing):
             self.log_evaluation_results(
                 mlflow_client=mlflow_client, run=run, label="inversion",
                 mae=mae, mse=mse, ssim=ssim, ssim_qmap=ssim_qmap, 
-                y=y, y_hat=y_hat
+                y=y, y_hat=y_hat,
+                fig_samples=sorted(fig_idx_set)
             )
 
             # OOD models: same figures/metric keys under a separate label so
@@ -1582,7 +1620,8 @@ class InversionTaskProcessing(InferenceTaskProcessing):
         return mse, mae, ssim
 
     def _invert_single(self, mlflow_client=None, run=None, grid=None, label="",
-                       x=None, y=None, init_latent=None, lowres_img=None):
+                       x=None, y=None, init_latent=None, lowres_img=None,
+                       log_history=True):
         """Invert one target model: optimize the latent so the generator
         regenerates `y`, then log the backpropagation-history figure under
         `{label}_inversion_history.png` and return the per-target metrics.
@@ -1617,9 +1656,11 @@ class InversionTaskProcessing(InferenceTaskProcessing):
             log.info(f"\t[ {label} ] MAE mean over test set is: {mae.mean()}")
             log.info(f"\t[ {label} ] SSIM mean over test set is: {ssim.mean()}")
 
-        # Log training history
-        latent_h, y_hat_h, loss_h, epoch_h = self._collect_history(self.g.gvars.get_training_history())
-        self.log_training_history(mlflow_client, run, label, latent_h, y_hat_h, loss_h, epoch_h)
+        # Log training history — gated: when inverting the full test set,
+        # only the canonical targets (+ OOD) produce figures
+        if log_history:
+            latent_h, y_hat_h, loss_h, epoch_h = self._collect_history(self.g.gvars.get_training_history())
+            self.log_training_history(mlflow_client, run, label, latent_h, y_hat_h, loss_h, epoch_h)
 
         return { "y_hat": y_hat, "y": y, "mse" : mse, "mae": mae, "ssim": ssim, "ssim_qmap": ssim_qmap}
 

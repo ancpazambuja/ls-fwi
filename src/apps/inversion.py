@@ -169,6 +169,7 @@ if __name__ == "__main__":
         latent_init=args.latent_init,
         latent_init_idx=args.latent_init_idx,
         lr=args.lr,
+        invert_targets=args.invert_targets,
         seed=args.seed
     )
 

@@ -97,6 +97,11 @@ class InversionCLI(InferenceCLI):
                             default="undefined", help='latent_init must be in (random, randomn, zeros, trained, trained_lowres, trained_lowres_train)')
         cl.add_argument('--lr', type=float,
                             default=0.1, help='learning rate for inversion')
+        cl.add_argument('--invert_targets', type=str,
+            default="1,10,20", help='"all" = invert every test Example (final-eval protocol: the '
+                                   'main metric covers the whole held-out set), or a comma-separated '
+                                   'list of positional test-Example indices; backpropagation-history '
+                                   'figures stay limited to Examples {1, 10, 20} + the OOD models')
 
 
 
