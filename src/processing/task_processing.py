@@ -640,10 +640,18 @@ class RefitTaskProcessing(TaskProcessing):
         y_hat2 = y_hat.reshape((y_hat.shape[0], y_hat.shape[2], y_hat.shape[3]))
 
         # qualitative figures only: cap the rendered samples (the complete
-        # per-sample arrays are logged as *_values metrics above). Multiscale
-        # test sets hold 4x rows (interleaved versions) and would otherwise
-        # produce a figure taller than matplotlib's 2^16-pixel limit.
-        fig_samples = list(range(min(len(ssim), 8)))
+        # per-sample arrays are logged as *_values metrics above). Under MR
+        # the OOD ladders (Marmousi/Sigsbee) are appended at the end of the
+        # test stack — show the first rows and the OOD rows at the end so
+        # they appear in the ae/gen figures.
+        if len(ssim) <= 8:
+            fig_samples = list(range(len(ssim)))
+        else:
+            fm_type_ = self.g.gvars.get_fm_type()
+            if fm_type_ and is_multiscale(fm_type_) and len(ssim) % 4 == 0:
+                fig_samples = list(range(4)) + list(range(len(ssim) - 8, len(ssim)))
+            else:
+                fig_samples = list(range(8))
 
         yy_mae_figs = viewer.yy_view(y=y2, y_hat=y_hat2, loss=mae, samples=fig_samples,
                  vmin=0, vmax=1, colorbar=True, title=label+" MAE - Evaluation")
@@ -788,6 +796,30 @@ class RefitTaskProcessing(TaskProcessing):
             if self.g.verbose:
                 log.info(f"fm interpolation {v}: alpha mean={alpha.mean():.3f} "
                          f"(inside (0,1): {frac_inside:.0%}), perp_rel mean={rel.mean():.3f}")
+
+    def append_ood_to_eval_set(self):
+        """Append the OOD model ladders (Marmousi/Sigsbee) to the test stack
+        so the ae/gen evaluations and figures include them.
+
+        Rows follow the same interleave invariant as the in-distribution
+        stack (row j -> version j%4): for each OOD model, 4 consecutive rows
+        in the order (true, suave, suave2, suave3). Y = X (identity pairing).
+        """
+        ood = getattr(self.g.gvars, "ood_examples", None)
+        if not ood:
+            return
+        from src.utl.fm_types import SCALE_VERSION_NAMES
+        k = len(SCALE_VERSION_NAMES)
+        x_rows, y_rows = [], []
+        for name, versions in ood:
+            for v in range(k):
+                img = np.asarray(versions[SCALE_VERSION_NAMES[v]], dtype=self.cropped_x_test.dtype)[None, None]
+                x_rows.append(img)
+                y_rows.append(img)
+        self.cropped_x_test = np.concatenate([self.cropped_x_test] + x_rows, axis=0)
+        self.cropped_y_test = np.concatenate([self.cropped_y_test] + y_rows, axis=0)
+        log.info(f"OOD appended to eval set: +{len(x_rows)} rows "
+                 f"({[nm for nm, _ in ood]})")
 
     def eval_lower2higher(self, mlflow_client=None, run=None, generator=None, encoder=None,
                           num_interpolations=10, ood_examples=None):
@@ -942,20 +974,21 @@ class InferenceTaskProcessing(RefitTaskProcessing):
             # Prepare datasets
             self.cropped_x, self.cropped_y, self.cropped_x_test, self.cropped_y_test = self.crop_data(device=None)
 
-            # Evaluate and log results in mlflow
-            mse, mae, ssim, _ = self.eval_autoencoder(mlflow_client, run, self.model)
-            mse, mae, ssim, _ = self.eval_generator(mlflow_client, run, self.generator, self.encoder)
-
-            # Multiscale diagnostics: does the straight latent path from the
-            # lowres version to the true model pass through/near the other
-            # scale versions of the same Example? + the lower2higher plot
-            # family (largest/smallest/random segments + OOD models)
+            # Multiscale diagnostics on the pure in-distribution 4x stack,
+            # then append the OOD model ladders (Marmousi/Sigsbee) to the
+            # test set so the ae/gen evaluations below include them
             fm_type = self.g.gvars.get_fm_type()
             if fm_type is not None and is_multiscale(fm_type):
                 self.log_latent_interpolation(mlflow_client=mlflow_client, run=run, encoder=self.encoder)
                 self.eval_lower2higher(mlflow_client=mlflow_client, run=run,
                                        generator=self.generator, encoder=self.encoder,
                                        ood_examples=getattr(self.g.gvars, "ood_examples", None))
+                self.append_ood_to_eval_set()
+
+            # Evaluate and log results in mlflow (includes the OOD rows under
+            # MR, so the ae/gen plots carry the Marmousi/Sigsbee versions)
+            mse, mae, ssim, _ = self.eval_autoencoder(mlflow_client, run, self.model)
+            mse, mae, ssim, _ = self.eval_generator(mlflow_client, run, self.generator, self.encoder)
 
             p_diff = self.eval_latent_space_smoothness(mlflow_client, run, self.generator, self.encoder,num_interpolations=15)
             _ = self.eval_latent_space_smoothness(mlflow_client, run, self.generator, self.encoder,num_interpolations=15, extrapolate=True)
