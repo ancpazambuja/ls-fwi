@@ -29,7 +29,7 @@ done
 declare -A RID
 for s in $SEEDS_NEW; do
   L="$HREPO/experiments/training/encdec/highres/5x5/deeper/random_seeds/seed_$s/ENCDEC_REFIT_high_5x5_deeper_seed$s.out"
-  RID[$s]=$(grep -o "run id: [0-9a-f]*" "$L" 2>/dev/null | head -1 | awk '{print $4}')
+  RID[$s]=$(grep -o "NEW JOB! run id: [0-9a-f]*" "$L" 2>/dev/null | head -1 | awk '{print $NF}')
   echo "[TRIGGER] refit seed $s -> run id ${RID[$s]:-MISSING}"
 done
 
