@@ -813,11 +813,19 @@ class RefitTaskProcessing(TaskProcessing):
         x_rows, y_rows = [], []
         for name, versions in ood:
             for v in range(k):
-                img = np.asarray(versions[SCALE_VERSION_NAMES[v]], dtype=self.cropped_x_test.dtype)[None, None]
+                img = np.asarray(versions[SCALE_VERSION_NAMES[v]], dtype=np.float32)
                 x_rows.append(img)
                 y_rows.append(img)
-        self.cropped_x_test = np.concatenate([self.cropped_x_test] + x_rows, axis=0)
-        self.cropped_y_test = np.concatenate([self.cropped_y_test] + y_rows, axis=0)
+        x_block = np.stack(x_rows)[:, None]   # (M, 1, nz, nx)
+        y_block = np.stack(y_rows)[:, None]   # (M, 1, nz, nx)
+        if torch.is_tensor(self.cropped_x_test):
+            self.cropped_x_test = torch.cat(
+                [self.cropped_x_test, torch.as_tensor(x_block)], dim=0)
+            self.cropped_y_test = torch.cat(
+                [self.cropped_y_test, torch.as_tensor(y_block)], dim=0)
+        else:
+            self.cropped_x_test = np.concatenate([self.cropped_x_test, x_block], axis=0)
+            self.cropped_y_test = np.concatenate([self.cropped_y_test, y_block], axis=0)
         log.info(f"OOD appended to eval set: +{len(x_rows)} rows "
                  f"({[nm for nm, _ in ood]})")
 
