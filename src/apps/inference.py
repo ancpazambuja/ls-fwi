@@ -155,7 +155,7 @@ if __name__ == "__main__":
         mlflow_uri=args.experiment_tracking_uri,
         mlflow_experiment=args.experiment_tracking_name,
         mlflow_experiment_id = None, # to be set after mlflow initialization
-        device=args.device, 
+        device=args.device,
         data=args.dataset_type,
         data_resolution=args.dataset_resolution,
         data_max_samples=args.dataset_max_samples,
@@ -166,6 +166,16 @@ if __name__ == "__main__":
         seed=args.seed,
         use_transformer=args.model_arch == "transencdec",
     )
+
+# Optional OOD model ladders (Marmousi/Sigsbee) for the multiscale
+# lower2higher diagnostics; built by scripts/prepare_ood_models.py
+if getattr(args, "ood_npz", None):
+    from src.utl.fm_types import SCALE_VERSION_NAMES
+    _ood = np.load(args.ood_npz)
+    _names = sorted({k.split("__")[0] for k in _ood.files})
+    gvars.ood_examples = [(nm, {v: _ood[f"{nm}__{v}"] for v in SCALE_VERSION_NAMES})
+                          for nm in _names]
+    log.info(f"OOD examples loaded: {[nm for nm, _ in gvars.ood_examples]}")
 
 
 

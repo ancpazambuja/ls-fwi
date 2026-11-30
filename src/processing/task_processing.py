@@ -954,7 +954,7 @@ class InferenceTaskProcessing(RefitTaskProcessing):
                 self.log_latent_interpolation(mlflow_client=mlflow_client, run=run, encoder=self.encoder)
                 self.eval_lower2higher(mlflow_client=mlflow_client, run=run,
                                        generator=self.generator, encoder=self.encoder,
-                                       ood_examples=getattr(self, "ood_examples", None))
+                                       ood_examples=getattr(self.g.gvars, "ood_examples", None))
 
             p_diff = self.eval_latent_space_smoothness(mlflow_client, run, self.generator, self.encoder,num_interpolations=15)
             _ = self.eval_latent_space_smoothness(mlflow_client, run, self.generator, self.encoder,num_interpolations=15, extrapolate=True)

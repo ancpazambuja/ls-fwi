@@ -67,6 +67,10 @@ class InferenceCLI(LoadDataCLI):
     def __init__(self,name="InferenceCLI"):
         super().__init__(name=name)
         cl = self.cl
+        cl.add_argument('--ood_npz', type=str,
+            default=None, help='optional .npz with preprocessed OOD model ladders '
+                               '(keys <name>__<version>, built by scripts/prepare_ood_models.py) '
+                               'for the lower2higher multiscale diagnostics')
         cl.add_argument('--model_path', type=str,
             default=None, help='path to the trained model to be used for inference')
 #        cl.add_argument('--model_name', type=str,
