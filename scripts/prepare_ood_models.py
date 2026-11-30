@@ -33,7 +33,13 @@ RAW = {
 }
 SIZE = (672, 800)
 ABSMAX = 4162.7
-SIGMAS = {"suave": 20.0, "suave2": 50.0, "suave3": 95.0}  # calibrated 2026-11-29
+# Ladder do paper Deep-Tomography (Muller et al., GJI 232(2):975, 2023;
+# arXiv:2204.10813, Seção 2.3): sigma=100 para o modelo inicial da primeira
+# iteracao, sigma=50 para a segunda e sigma=20 para a terceira. Calibracao
+# empirica contra os arquivos do dataset (2026-11-29) confirmou suave~20 e
+# suave2~50; suave3 calibrou ~95 porque o paper preserva a water layer sem
+# suavizar, enquanto gaussian_filter puro suaviza a agua tambem.
+SIGMAS = {"suave": 20.0, "suave2": 50.0, "suave3": 100.0}  # paper, Secao 2.3
 
 
 def resample(m, size=SIZE):
