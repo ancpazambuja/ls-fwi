@@ -814,10 +814,11 @@ class RefitTaskProcessing(TaskProcessing):
         assert x.shape[0] % k == 0, \
             f"Multiscale test layout broken: {x.shape[0]} rows is not a multiple of {k}"
         row_shape = x.shape[1:]
-        Z = torch.as_tensor(encoder.predict(x), dtype=torch.float32).reshape(x.shape[0], -1)
+        # shaped (4N, 512, 21, 25) — the generator consumes this layout
+        Z = torch.as_tensor(encoder.predict(x), dtype=torch.float32)
         n = x.shape[0] // k
         z_low, z_true = Z[3::k], Z[0::k]
-        seg = (z_true - z_low).norm(dim=1)
+        seg = (z_true - z_low).flatten(1).norm(dim=1)
         rng = np.random.default_rng(self.g.gvars.get_seed())
         picks = [("seg-max", int(seg.argmax())), ("seg-min", int(seg.argmin())),
                  ("seg-rand", int(rng.integers(0, n)))]
@@ -833,7 +834,7 @@ class RefitTaskProcessing(TaskProcessing):
                 name, versions = sel
                 Xv = np.stack([np.asarray(versions[v], dtype=np.float32).reshape(row_shape)
                                for v in SCALE_VERSION_NAMES])
-                Zv = torch.as_tensor(encoder.predict(Xv), dtype=torch.float32).reshape(k, -1)
+                Zv = torch.as_tensor(encoder.predict(Xv), dtype=torch.float32)
                 zl, zt = Zv[3], Zv[0]
                 mid = {1: Zv[1], 2: Zv[2]}
                 title_example = name
