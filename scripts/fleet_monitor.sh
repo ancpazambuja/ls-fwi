@@ -21,8 +21,8 @@ NODES="gr14b01n05 gr14b01n10 gr14b01n11 gr14b02n09 gr14b05n05 gr14b05n06 gr14b05
 PREVQ=-1; APPSTALL=0; PBWAIT=0
 while :; do
   sleep 900
-  QA=$(cat shards/*.txt 2>/dev/null | wc -l)
-  QB=$(cat shards_b/*.txt 2>/dev/null | wc -l)
+  QA=$(cat shards/*.txt 2>/dev/null | grep -c .)
+  QB=$(cat shards_b/*.txt 2>/dev/null | grep -c .)
   D=$(grep -l "\[ DONE \]" "$BASE"/training/final_eval_refits/refit_s*.out 2>/dev/null | wc -l)
   PB=$(grep -c "phase B launched" phaseb_trigger.out 2>/dev/null); PB=${PB:-0}
   L=$(for n in $NODES; do ssh -o BatchMode=yes -o ConnectTimeout=10 "$n" \
