@@ -1,9 +1,14 @@
 #!/usr/bin/env python3
-"""One-off generator: notebooks/inversion_campaign_summary.ipynb.
+"""Generator: notebooks/inversion_campaign_summary.ipynb (final plan, 2026-11-30).
 
-The notebook is LIVE (pulls everything from MLflow at execution time), so it
-does not need regeneration — only re-execution. This script exists just to
-assemble it cleanly.
+Agreed plan: monitor now / frozen report at end; kernel-aware sections from
+day one; SSIM in tables (plots MSE-only); mean ± std in tables, per-seed dots
+later; §6 kernel-trend figure (fixed recipe + best-per-kernel reads) and
+per-kernel recommended recipes with OOD-disagreement flags; §5a refit baseline
+kept as context; written Conclusions added only at the freeze.
+
+The notebook is LIVE (reads MLflow at execution) — re-execute, don't regenerate,
+unless the structure itself changes.
 """
 import json, uuid
 
@@ -30,13 +35,10 @@ LRS     = ["0.001", "0.01", "0.1", "0.5", "1.0"]
 INITS   = ["random", "randomn", "zeros", "trained", "trained_lowres", "trained_lowres_train"]
 EPS     = [50, 100, 500, 1000]
 OP_LR, OP_EP = "0.1", 1000          # grid-selected operating point
+FIX_INIT    = "trained_lowres"      # fixed-recipe read of the kernel-trend figure
 INV_EXP = "encdec.highres.inversion"
 REFIT_EXP_PREFIX = "encdec.highres.refit.seed."
 SR_WINNER_LR = {3: "0.01", 5: "0.0005", 7: "0.0005", 9: "0.0001", 13: "0.0001"}  # SR gs winners
-
-def all_refit_experiments():
-    return sorted(e.name for e in client.search_experiments(view_type=ViewType.ACTIVE_ONLY)
-                  if e.name.startswith(REFIT_EXP_PREFIX))
 
 def search_runs(exp_name):
     exp = client.get_experiment_by_name(exp_name)
@@ -50,6 +52,14 @@ def search_runs(exp_name):
         token = page.token
         if not token:
             return runs
+
+def all_refit_experiments():
+    return sorted(e.name for e in client.search_experiments(view_type=ViewType.ACTIVE_ONLY)
+                  if e.name.startswith(REFIT_EXP_PREFIX))
+
+def fmt_ms(mean, std, nd=6):
+    """'mean ± std' string table (std NaN -> 0)"""
+    return mean.round(nd).astype(str) + " ± " + std.fillna(0.0).round(nd).astype(str)
 '''
 
 FETCH = '''\
@@ -64,8 +74,8 @@ KX_PAT = re.compile(r"_(\\d+)x\\d+_")
 
 # kernel per refit short-id (SR refit names carry "<n>x<n>"; MR labels carry _k<n>_)
 refit_kernel = {}
-for s in SEEDS:
-    for r in search_runs(f"encdec.highres.refit.seed.{s}"):
+for ename in all_refit_experiments():
+    for r in search_runs(ename):
         t = dict(r.data.tags)
         if t.get("fm.type") != FM_SR:
             continue
@@ -96,9 +106,6 @@ inv = pd.DataFrame(rows).sort_values("start").drop_duplicates(
     subset=["fm_type", "seed", "init", "lr", "epochs", "refit8"], keep="last")
 inv = inv[inv.status == "FINISHED"].drop(columns="status")
 
-print("inversion runs loaded:", len(inv))
-print(inv.groupby(["fm_type", "kernel"]).size().rename("n_runs").to_frame().T)
-
 # ---- refit runs (both engines): AE quality + cost per kernel ----------------
 # SR refit names carry "<n>x<n>"; MR refit names too ("REFIT_high_5x5_...").
 # MSE compared: SR mse_mean_test_set (single-scale test) vs MR fm_mse_test_true
@@ -123,87 +130,115 @@ for ename in all_refit_experiments():
                                hours=dur, start=r.info.start_time, run_id=r.info.run_id))
 refits = pd.DataFrame(refit_rows).sort_values("start").drop_duplicates(
     subset=["fm_type", "kernel", "seed"], keep="last")
+
+print("inversion runs loaded:", len(inv))
+print(inv.groupby(["fm_type", "kernel"]).size().rename("n_runs").to_frame().T)
 print("refit runs loaded (dedup per engine/kernel/seed):", len(refits))
 print(refits.groupby(["fm_type", "kernel"]).size().rename("n").to_frame().T)
 
-def seed_mean(df, col):
-    """mean over refit seeds of a per-run metric"""
+# ---- kernel-aware aggregation helpers ---------------------------------------
+def pivots(df, col, columns="lr", epochs=None, lr=None):
+    """{kernel: (mean_table init×cols, std_table)} — seeds averaged per kernel."""
     d = df[df[col].notna()]
-    return d.groupby(["init", "lr", "epochs"])[col].mean().reset_index()
+    if epochs is not None:
+        d = d[d.epochs == epochs]
+    if lr is not None:
+        d = d[d.lr == lr]
+    cols = LRS if columns == "lr" else EPS
+    out = {}
+    for k, g in d.groupby("kernel"):
+        mean = g.groupby(["init", columns])[col].mean().unstack()
+        std  = g.groupby(["init", columns])[col].std().unstack()
+        idx  = [i for i in INITS if i in set(mean.index)]
+        cs   = [c for c in cols if c in set(mean.columns)]
+        out[int(k)] = (mean.reindex(index=idx, columns=cs), std.reindex(index=idx, columns=cs))
+    return out
 
-def pivot(df, col, index="init", columns="lr", query=None):
-    d = seed_mean(df[df[col].notna()], col)
-    if query:
-        d = d.query(query)
-    return d.pivot(index=index, columns=columns, values=col).reindex(
-        index=[i for i in INITS if i in set(d.init)],
-        columns=[c for c in (LRS if columns == "lr" else EPS) if c in set(d[columns])])
+def small_multiples(pvs, plot_fn, ylabel, suptitle, logy=True, figsize_w=4.6):
+    ks = sorted(pvs)
+    fig, axes = plt.subplots(1, len(ks), figsize=(figsize_w * len(ks), 3.9),
+                             squeeze=False, sharey=True)
+    for i, (ax, k) in enumerate(zip(axes[0], ks)):
+        plot_fn(ax, *pvs[k])
+        ax.set_title("kernel %dx%d" % (k, k), fontsize=10)
+        ax.grid(alpha=.3)
+        if logy:
+            ax.set_yscale("log")
+        if i == len(ks) - 1:
+            ax.legend(fontsize=7)
+    axes[0][0].set_ylabel(ylabel)
+    fig.suptitle(suptitle, fontsize=11)
+    fig.tight_layout(rect=[0, 0, 1, 0.93])
+    plt.show()
 '''
 
 MD_T1 = '''\
 ## 1 · Operating-point sweep — learning rate (e1000, seeds averaged)
 
-In-distribution final metric `inversion_mse_mean_test_set` (Examples 1, 10, 20, true versions).
+In-distribution final metric `inversion_mse_mean_test_set` (Examples 1, 10, 20, true versions),
+**mean ± std over refit seeds, per kernel** (kernel-aware: one panel per kernel as they land).
 lr=0.1 is the best operating point for **every** init — the SR-proven value transfers to MR.
 lr=0.001 (the launcher default) is a trap; 0.5/1.0 degrade.'''
 
 T1 = '''\
-t1 = pivot(inv[(inv.fm_type == FM_MR) & (inv.epochs == OP_EP)], "mse")
-t1.round(6)'''
+p1 = pivots(inv[(inv.fm_type == FM_MR) & (inv.epochs == OP_EP)], "mse")
+pd.concat({k: fmt_ms(m, s) for k, (m, s) in sorted(p1.items())}, names=["kernel"])'''
 
 PLOT_LR = '''\
-fig, ax = plt.subplots(figsize=(7.2, 4.2))
-for init in INITS:
-    if init in t1.index:
-        ax.plot(t1.columns.astype(float), t1.loc[init], marker="o", label=init)
-ax.axvline(0.1, color="k", ls="--", lw=1, alpha=.6)
-ax.set_xscale("log"); ax.set_yscale("log")
-ax.set_xlabel("latent Adam lr"); ax.set_ylabel("in-dist inversion MSE (seeds avg)")
-ax.set_title("MR inversion — lr sweep at e%d (kernels: %s)" % (
-    OP_EP, sorted(inv[inv.fm_type == FM_MR].kernel.dropna().unique().astype(int))))
-ax.grid(alpha=.3); ax.legend(fontsize=8); fig.tight_layout(); plt.show()'''
+def _lr_lines(ax, mean, std):
+    ax.axvline(0.1, color="k", ls="--", lw=1, alpha=.6)
+    for init in INITS:
+        if init in mean.index:
+            ax.plot(mean.columns.astype(float), mean.loc[init], marker="o", label=init)
+    ax.set_xscale("log")
+    ax.set_xlabel("latent Adam lr")
+
+small_multiples(p1, _lr_lines, "in-dist inversion MSE (seeds avg)",
+                "MR inversion — lr sweep at e%d" % OP_EP)'''
 
 MD_T2 = '''## 2 · Convergence — epoch budget at lr=0.1
 
 Most of the gain is in by e500; e1000 buys the last ~3%.'''
 
 T2 = '''\
-t2 = pivot(inv[(inv.fm_type == FM_MR) & (inv.lr == OP_LR)], "mse", columns="epochs")
-t2.round(6)'''
+p2 = pivots(inv[(inv.fm_type == FM_MR) & (inv.lr == OP_LR)], "mse", columns="epochs")
+pd.concat({k: fmt_ms(m, s) for k, (m, s) in sorted(p2.items())}, names=["kernel"])'''
 
 PLOT_EP = '''\
-fig, ax = plt.subplots(figsize=(7.2, 4.2))
-for init in INITS:
-    if init in t2.index:
-        ax.plot(t2.columns, t2.loc[init], marker="o", label=init)
-ax.set_yscale("log")
-ax.set_xlabel("latent-optimization epochs"); ax.set_ylabel("in-dist inversion MSE (seeds avg)")
-ax.set_title("MR inversion — epoch budget at lr=0.1")
-ax.grid(alpha=.3); ax.legend(fontsize=8); fig.tight_layout(); plt.show()'''
+def _ep_lines(ax, mean, std):
+    for init in INITS:
+        if init in mean.index:
+            ax.plot(mean.columns, mean.loc[init], marker="o", label=init)
+    ax.set_xlabel("latent-optimization epochs")
+
+small_multiples(p2, _ep_lines, "in-dist inversion MSE (seeds avg)",
+                "MR inversion — epoch budget at lr=0.1")'''
 
 MD_ABL = '''\
 ## 3 · Init ablation — smoothness of the start vs knowledge of the target
 
 At the converged operating point (lr=0.1, e1000) the init barely matters: every sane init lands
-within ±5% (0.000191–0.000202); uniform `random` is the only pathology. There is no basin
-trapping ("cycle skipping") to avoid in the latent landscape. The smooth-start advantage
-(`trained_lowres*`, `zeros`, `randomn`) shows up only at tight budgets (e50).'''
+within ±5%; uniform `random` is the only pathology. No basin trapping ("cycle skipping") in the
+latent landscape; the smooth-start advantage shows up only at tight budgets (e50).'''
 
 T3 = '''\
 op = inv[(inv.fm_type == FM_MR) & (inv.lr == OP_LR) & (inv.epochs == OP_EP)]
-t3 = op.groupby("init")[["mse", "ssim", "ood_mse", "ood_ssim"]].mean()\\
-       .reindex(INITS).round(6)
-t3'''
+t3 = op.groupby(["kernel", "init"])[["mse", "ssim", "ood_mse", "ood_ssim"]].agg(["mean", "std"])
+t3.columns = ["%s_%s" % c for c in t3.columns]
+t3.round(6)'''
 
 PLOT_INIT = '''\
-fig, ax = plt.subplots(figsize=(7.2, 4.0))
-x = np.arange(len(t3.index)); w = 0.4
-ax.bar(x - w/2, t3.mse,   w, label="in-dist ({1,10,20})")
-ax.bar(x + w/2, t3.ood_mse, w, label="OOD (Marmousi+Sigsbee)")
-ax.set_yscale("log")
-ax.set_xticks(x); ax.set_xticklabels(t3.index, rotation=20, ha="right", fontsize=8)
-ax.set_ylabel("inversion MSE (seeds avg)"); ax.set_title("Init ablation at the operating point (lr=0.1, e1000)")
-ax.grid(alpha=.3, axis="y"); ax.legend(); fig.tight_layout(); plt.show()'''
+def _init_bars(ax, k=None):
+    g = t3.xs(k, level="kernel").reindex([i for i in INITS if i in set(t3.xs(k, level="kernel").index)])
+    x = np.arange(len(g)); w = 0.4
+    ax.bar(x - w/2, g.mse_mean, w, label="in-dist ({1,10,20})")
+    ax.bar(x + w/2, g.ood_mse_mean, w, label="OOD (Marmousi+Sigsbee)")
+    ax.set_xticks(x); ax.set_xticklabels(g.index, rotation=20, ha="right", fontsize=7)
+    ax.set_xlabel("latent init")
+
+small_multiples({k: (k,) for k in sorted(t3.index.get_level_values("kernel").unique())},
+                _init_bars, "inversion MSE (seeds avg)",
+                "Init ablation at the operating point (lr=0.1, e1000)")'''
 
 MD_OOD = '''\
 ## 4 · OOD inversion (Marmousi / Sigsbee)
@@ -213,8 +248,8 @@ OOD targets are inverted with the identical treatment but logged under the separ
 Smooth inits keep a small OOD edge at aggressive lrs (0.5/1.0).'''
 
 T4 = '''\
-t4 = pivot(inv[(inv.fm_type == FM_MR) & (inv.epochs == OP_EP)], "ood_mse")
-t4.round(6)'''
+p4 = pivots(inv[(inv.fm_type == FM_MR) & (inv.epochs == OP_EP)], "ood_mse")
+pd.concat({k: fmt_ms(m, s) for k, (m, s) in sorted(p4.items())}, names=["kernel"])'''
 
 MD_VS = '''\
 ## 5 · MR vs SR — as far as the data allows
@@ -233,7 +268,7 @@ for (fm, k), g in refits.groupby(["fm_type", "kernel"]):
         if g.empty:
             continue
     qual.append(dict(engine="MR" if fm == FM_MR else "SR", kernel=int(k), n_refits=len(g),
-                     mse=g.mse.mean(), hours=g.hours.mean()))
+                     mse=g.mse.mean(), mse_std=g.mse.std(), hours=g.hours.mean()))
 qual = pd.DataFrame(qual).sort_values(["engine", "kernel"]).set_index(["engine", "kernel"])
 qual.round(6)'''
 
@@ -286,32 +321,80 @@ ax.grid(alpha=.3, axis="y"); fig.tight_layout(); plt.show()
 t5.groupby("engine").mse.min().round(6)'''
 
 MD_CAMP = '''\
-## 6 · Per-kernel campaign view — inversions (auto-extends)
+## 6 · Per-kernel campaign view (auto-extends)
 
-Inversion bests per kernel, seeds averaged. This section renders whatever kernels exist in MLflow.
-Today: the 5×5 pilot. As the campaign's per-kernel inversions land (3×3, 7×7, 9×9, 13×13),
-they appear here without notebook changes.'''
+**Kernel-trend figure** — two reads per engine: *fixed recipe* (controlled kernel effect:
+MR `trained_lowres` / SR `trained`, both lr=0.1 e1000) and *best-per-kernel* (achievable optimum);
+MR's OOD traced lighter. SR grey, MR blue.
+**Recommended-recipe table** — per kernel: the in-dist-optimum recipe, the OOD-optimum recipe,
+and a flag when they disagree.'''
+
+TREND = '''\
+mr = inv[inv.fm_type == FM_MR]
+gg = mr.groupby(["kernel", "init", "lr", "epochs"]).agg(
+    mse=("mse", "mean"), ood=("ood_mse", "mean")).reset_index()
+bestk = gg.loc[gg.groupby("kernel").mse.idxmin()].set_index("kernel")
+fixk = (mr[(mr.init == FIX_INIT) & (mr.lr == OP_LR) & (mr.epochs == OP_EP)]
+        .groupby("kernel")[["mse", "ood_mse"]].agg(["mean", "std"]))
+srf = (inv[(inv.fm_type == FM_SR) & (inv.init == "trained") & (inv.lr == OP_LR) & (inv.epochs == OP_EP)]
+       .groupby("kernel").mse.mean())
+srg = inv[inv.fm_type == FM_SR].groupby(["kernel", "init", "lr", "epochs"]).mse.mean().reset_index()
+srb = srg.loc[srg.groupby("kernel").mse.idxmin()].set_index("kernel")
+
+fig, ax = plt.subplots(figsize=(7.4, 4.4))
+ax.plot(srf.index, srf.values, marker="s", color="#999999",
+        label="SR — fixed recipe (trained, lr=0.1, e1000)")
+ax.plot(srb.index, srb.mse, ls="--", marker="s", color="#c9c9c9", label="SR — best per kernel")
+ax.plot(fixk.index, fixk[("mse", "mean")], marker="o", color="#1f77b4",
+        label="MR — fixed recipe (%s, lr=0.1, e1000)" % FIX_INIT)
+ax.plot(bestk.index, bestk.mse, ls="--", marker="o", color="#1f77b4", alpha=.7,
+        label="MR — best per kernel")
+ax.plot(fixk.index, fixk[("ood_mse", "mean")], ls=":", marker="o", color="#1f77b4", alpha=.5,
+        label="MR fixed — OOD (Marmousi+Sigsbee)")
+allk = sorted(set(list(srf.index) + list(fixk.index)))
+ax.set_xticks(allk); ax.set_xticklabels(["%dx%d" % (k, k) for k in allk])
+ax.set_yscale("log")
+ax.set_xlabel("kernel size"); ax.set_ylabel("inversion MSE (seeds avg)")
+ax.set_title("Inversion quality vs kernel size — SR vs MR")
+ax.grid(alpha=.3); ax.legend(fontsize=7)
+fig.tight_layout(); plt.show()'''
 
 CAMP = '''\
-mr = inv[inv.fm_type == FM_MR]
-campaign = []
-for k in sorted(mr.kernel.dropna().unique()):
-    g = mr[mr.kernel == k]
-    gg = g.groupby(["init", "lr", "epochs"])[["mse", "ood_mse"]].mean().reset_index()
-    best = gg.loc[gg.mse.idxmin()]
-    bood = gg.loc[gg.ood_mse.idxmin()]
-    campaign.append(dict(kernel=int(k), n_runs=len(g),
-                         best_mse=best.mse, best_init=best.init, best_lr=best.lr, best_ep=int(best.epochs),
-                         best_ood_mse=bood.ood_mse, best_ood_init=bood.init, best_ood_lr=bood.lr))
-camp = pd.DataFrame(campaign).set_index("kernel")
-camp.round(6)'''
+camp = []
+for k, g in mr.groupby("kernel"):
+    gg = g.groupby(["init", "lr", "epochs"]).agg(
+        mse=("mse", "mean"), mse_std=("mse", "std"), ssim=("ssim", "mean")).reset_index()
+    b = gg.loc[gg.mse.idxmin()]
+    camp.append(dict(kernel=int(k), n_runs=len(g),
+                     best_mse="%.6f ± %.6f" % (b.mse, 0 if np.isnan(b.mse_std) else b.mse_std),
+                     best_ssim=round(b.ssim, 4),
+                     best_init=b.init, best_lr=b.lr, best_ep=int(b.epochs)))
+pd.DataFrame(camp).set_index("kernel")'''
+
+RECIPES = '''\
+rec = []
+for k, g in mr.groupby("kernel"):
+    gg = g.groupby(["init", "lr", "epochs"]).agg(
+        mse=("mse", "mean"), mse_std=("mse", "std"),
+        ood=("ood_mse", "mean"), ood_std=("ood_mse", "std")).reset_index()
+    b = gg.loc[gg.mse.idxmin()]
+    o = gg.loc[gg.ood.idxmin()]
+    same = (b.init, b.lr, b.epochs) == (o.init, o.lr, o.epochs)
+    rec.append(dict(kernel="%dx%d" % (int(k), int(k)),
+                    in_dist_recipe="%s @ lr=%s, e%d" % (b.init, b.lr, int(b.epochs)),
+                    in_dist_mse="%.6f ± %.6f" % (b.mse, 0 if np.isnan(b.mse_std) else b.mse_std),
+                    ood_recipe="%s @ lr=%s, e%d" % (o.init, o.lr, int(o.epochs)),
+                    ood_mse="%.6f ± %.6f" % (o.ood, 0 if np.isnan(o.ood_std) else o.ood_std),
+                    agree="yes" if same else "NO — OOD optimum differs"))
+pd.DataFrame(rec).set_index("kernel")'''
 
 MD_CAVEATS = '''\
 ## Caveats & reading notes
 
-- **Scope of this notebook: inversions only.** Refit data appears solely as the SR-vs-MR quality
-  baseline (§5a); gs/inference summaries (e.g., the latent-space smoothness study) are separate
-  future artifacts.
+- **Scope & lifecycle**: inversions only (refit data appears solely as the §5a baseline).
+  This notebook is the campaign *monitor* — refreshed after each kernel's inversion grid —
+  and becomes the frozen campaign report (with a written Conclusions section) when all kernels land.
+  gs/inference summaries (e.g., the latent-space smoothness study) are separate future artifacts.
 - **Final metrics** (`inversion_mse_*_test_set`) cover only the three inverted in-distribution
   Examples {1, 10, 20} (true versions) — the `_test_set` suffix is a historical naming carry-over.
 - **OOD** (`inversion_ood_*`) = Marmousi + Sigsbee true versions, separate label, never in the
@@ -319,19 +402,29 @@ MD_CAVEATS = '''\
   large errors at few pixels; Marmousi spreads small errors over fine texture).
 - **Refit comparison (§5a)**: SR `mse_mean_test_set` (single-scale test) vs MR `fm_mse_test_true`
   (true-version slice of the 4× stack) — same Examples, true models only. SR refits include
-  duplicate launches (~20 runs/kernel); deduplicated to the latest per (kernel, seed).
-- Seeds averaged: pilot refits 7 / 79 / 571 (MR 5×5 gs winner lr=0.01). The SR engines used their
-  own per-kernel gs winners (0.0005 for 5×5) — engine comparison, not a controlled refit ablation.
+  duplicate launches; deduplicated to the latest per (kernel, seed).
+- Seeds averaged (pilot: 7 / 79 / 571; MR 5×5 gs winner lr=0.01 vs SR per-kernel winners — engine
+  comparison, not a controlled refit ablation). When the campaign's 10 seeds land, per-seed dots
+  are added under the averaged lines.
+- Trend-figure reads: *fixed recipe* isolates the kernel effect under one recipe; *best per
+  kernel* reports the achievable optimum — they answer different questions and are plotted together.
 - Inversions at lr=0.1: converged by e500; e50/e100 at lr=0.1 are mid-flight values, not operating points.
 - Source: MLflow `encdec.highres.inversion` (+ refit experiments for §5a), tags `fm.type` ∈
   {AE_MR_A, AE_SR}; kernels resolved from run names (`<n>x<n>`, MR labels `_k<n>_`).'''
 
+TITLE = '''\
+# FM Multiscale Campaign — Inversion Summary
+
+Live summary of the latent-inversion grid for the multiscale foundation model (MR), planned to
+cover **the whole inversion campaign (all kernel sizes: 3×3, 5×5, 7×7, 9×9, 13×13)**.
+
+**Lifecycle**: this is the campaign *monitor* — re-executed after each kernel's inversion grid —
+and becomes the frozen campaign report (with a written Conclusions section) once every kernel lands.
+Sections read MLflow at execution time and auto-extend; all tables are kernel-aware
+(mean ± std over refit seeds). Today: the 5×5 pilot grid (360 runs).'''
+
 cells = [
-    md("# FM Multiscale Campaign — Inversion Summary\n\n"
-       "Live summary of the latent-inversion grid for the multiscale foundation model (MR),\n"
-       "planned to cover **the whole campaign (all kernel sizes: 3×3, 5×5, 7×7, 9×9, 13×13)**.\n"
-       "Sections read MLflow at execution time and auto-extend as each kernel's\n"
-       "gs → refits → inversions land. Today: the 5×5 pilot grid (360 runs)."),
+    md(TITLE),
     md("## 0 · Setup and data load"),
     code(SETUP),
     code(FETCH),
@@ -341,7 +434,7 @@ cells = [
     md(MD_OOD), code(T4),
     md(MD_VS), code(REFIT_TABLE), code(PLOT_REFIT),
     md(MD_VS_INV), code(T5),
-    md(MD_CAMP), code(CAMP),
+    md(MD_CAMP), code(TREND), code(CAMP), code(RECIPES),
     md(MD_CAVEATS),
 ]
 
