@@ -1566,10 +1566,11 @@ class InversionTaskProcessing(InferenceTaskProcessing):
                 assert y_ood.shape[-2:] == self.cropped_y_test.shape[-2:], (
                     f"OOD '{name}' grid {tuple(y_ood.shape)} differs from the model "
                     f"input grid {tuple(self.cropped_y_test.shape)}")
-                lowres_img = None
-                if row_scale > 1:
-                    lowres_img = torch.as_tensor(
-                        np.asarray(versions[SCALE_VERSION_NAMES[-1]], dtype=np.float32)[None, None])
+                # The OOD ladder is engine-agnostic (model images, not stack
+                # rows): the target's own suave3 comes straight from the npz
+                # for BOTH engines — including single-scale SR runs.
+                lowres_img = torch.as_tensor(
+                    np.asarray(versions[SCALE_VERSION_NAMES[-1]], dtype=np.float32)[None, None])
                 inverted_ood[name.lower()] = self._invert_single(
                     mlflow_client=mlflow_client, run=run, grid=grid, label=name.lower(),
                     x=y_ood, y=y_ood, init_latent=init_latent, lowres_img=lowres_img)
