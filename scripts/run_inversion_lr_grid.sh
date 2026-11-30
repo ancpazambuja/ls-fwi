@@ -17,6 +17,7 @@ SIF=/gemini/tg/ntbs/doutorado/5semestre/estudo.orientado/docker/dt2_v4.sif
 CREPO=/tgdesenv/doutorado/5semestre.2024.2/estudo.orientado/projetos/foundation_models/ls-fwi
 HREPO=/tgdesenv/src/proj0/ntbs/doutorado/5semestre.2024.2/estudo.orientado/projetos/foundation_models/ls-fwi
 MP=/gemini/tg/ntbs/doutorado/5semestre/estudo.orientado/deeptomograph_data/models
+OOD=/gemini/tg/ntbs/doutorado/5semestre/estudo.orientado/deeptomograph_data/ood_models.npz
 LOGD="$HREPO/experiments/inversion/logs/grid"
 
 LRS="${LRS:-0.001 0.01 0.1 0.5 1.0}"
@@ -66,6 +67,7 @@ worker() {
       bash -c "cd $CREPO && ARCH=encdec RES=high DATASET=deep K=5 FM_TYPE=AE_MR_A SEED=$seed \
                REFIT_RUN_ID=${RID[$seed]} REFIT_EXPERIMENT=encdec.highres.refit.seed.$seed \
                MODEL_PATH=$MP LATENT_INIT=$init MAX_EPOCHS=$ep LATENT_IDX=10 \
+               OOD_NPZ=$OOD \
                LR=$lr CUDA_ID=$gpu bash scripts/run_inversion.sh" \
       > "$LOGD/inv_s${seed}_${init}_lr${lr}_e${ep}.out" 2>&1
     echo "[GRID] gpu$gpu DONE seed=$seed lr=$lr init=$init epochs=$ep"

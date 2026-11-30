@@ -1482,49 +1482,50 @@ class InversionTaskProcessing(InferenceTaskProcessing):
             fm_type_ = self.g.gvars.get_fm_type()
             row_scale = len(SCALE_VERSION_NAMES) if (fm_type_ and is_multiscale(fm_type_)) else 1
 
+            # 'trained' init latent: shared by every target (train-stack
+            # example latent_example_idx, encoded once).
+            init_latent = None
+            if grid['latent_init'] == "trained":
+                latent_row = latent_example_idx * row_scale
+                init_latent = self.predict(self.encoder,self.cropped_x[latent_row:latent_row+1])
+
             models_to_invert = [1, 10, 20]
             inverted_models = dict()
 
-            for idx in models_to_invert: 
-
-                self.inversion.initialize() # construct a new inversion object
-
-                if grid['latent_init'] == "trained":
-                    latent_row = latent_example_idx * row_scale
-                    self.inversion.module_.set_latent(self.predict(self.encoder,self.cropped_x[latent_row:latent_row+1]))
-
-                elif grid['latent_init'] == "trained_lowres":
-                    # FWI-style init: encode the low-resolution (suave3) version
-                    # of the TARGET Example itself — the smoothed initial model
-                    # an FWI loop would start from. The target's versions live
-                    # in the TEST stack (row = 4*idx + version); the train stack
-                    # holds a different Example set. Requires multiscale data.
-                    assert row_scale > 1, "latent_init='trained_lowres' requires multiscale data"
-                    lowres_row = idx * row_scale + (row_scale - 1)
-                    self.inversion.module_.set_latent(self.predict(self.encoder,self.cropped_x_test[lowres_row:lowres_row+1]))
-    
+            for idx in models_to_invert:
                 row = idx * row_scale
-                x_test = self.cropped_x_test[row:row+1]
-                y_test = self.cropped_y_test[row:row+1]
-                self.inversion.partial_fit(x_test, y_test) # it is important to not call inversion.initialize() again after set_latent()
-    
-                # Generate from inverted latent
-                y_hat = self.predict(self.generator, self.inversion.module_.latent)
-    
-                # use mse (loss) and ssim (index) metrics
-                mse, _  = self.mse(y_test, y_hat)
-                mae, _  = self.mae(y_test, y_hat)
-                ssim, ssim_qmap = self.ssim(y_test, y_hat)
-                if self.g.verbose:
-                    log.info(f"\t[ {idx} ] MSE mean over test set is: {mse.mean()}")
-                    log.info(f"\t[ {idx} ] MAE mean over test set is: {mae.mean()}")
-                    log.info(f"\t[ {idx} ] SSIM mean over test set is: {ssim.mean()}")
+                lowres_img = None
+                if row_scale > 1:
+                    # FWI-style init source: the low-resolution (suave3)
+                    # version of the TARGET Example itself — the smoothed
+                    # initial model an FWI loop would start from. The
+                    # target's versions live in the TEST stack (row =
+                    # 4*idx + version); the train stack holds a different
+                    # Example set. Requires multiscale data.
+                    lowres_img = self.cropped_x_test[row + row_scale - 1: row + row_scale]
+                inverted_models[idx] = self._invert_single(
+                    mlflow_client=mlflow_client, run=run, grid=grid, label=str(idx),
+                    x=self.cropped_x_test[row:row+1], y=self.cropped_y_test[row:row+1],
+                    init_latent=init_latent, lowres_img=lowres_img)
 
-                inverted_models[idx] = { "y_hat": y_hat, "y": y_test, "mse" : mse, "mae": mae, "ssim": ssim, "ssim_qmap": ssim_qmap}
-                
-                # Log training history
-                latent_h, y_hat_h, loss_h, epoch_h = self._collect_history(self.g.gvars.get_training_history())
-                self.log_training_history(mlflow_client, run, idx, latent_h, y_hat_h, loss_h, epoch_h)
+            # OOD targets (Marmousi/Sigsbee): the identical treatment — same
+            # init logic, same backpropagation-history figures — but their
+            # metrics are logged under the separate 'inversion_ood' label and
+            # do NOT enter the final 'inversion_*_test_set' aggregates
+            # (decision 2026-11-30). Target = the OOD model's true version.
+            inverted_ood = dict()
+            for name, versions in (getattr(self.g.gvars, "ood_examples", None) or []):
+                y_ood = torch.as_tensor(np.asarray(versions["true"], dtype=np.float32)[None, None])
+                assert y_ood.shape == tuple(self.cropped_y_test.shape[1:]), (
+                    f"OOD '{name}' grid {tuple(y_ood.shape)} differs from the model "
+                    f"input grid {tuple(self.cropped_y_test.shape[1:])}")
+                lowres_img = None
+                if row_scale > 1:
+                    lowres_img = torch.as_tensor(
+                        np.asarray(versions[SCALE_VERSION_NAMES[-1]], dtype=np.float32)[None, None])
+                inverted_ood[name.lower()] = self._invert_single(
+                    mlflow_client=mlflow_client, run=run, grid=grid, label=name.lower(),
+                    x=y_ood, y=y_ood, init_latent=init_latent, lowres_img=lowres_img)
 
             results = self._collect_results(inverted_models) 
 
@@ -1543,6 +1544,15 @@ class InversionTaskProcessing(InferenceTaskProcessing):
                 y=y, y_hat=y_hat
             )
 
+            # OOD models: same figures/metric keys under a separate label so
+            # they never blend into the final in-distribution aggregates.
+            if inverted_ood:
+                ood_results = self._collect_results(inverted_ood)
+                self.log_evaluation_results(
+                    mlflow_client=mlflow_client, run=run, label="inversion_ood",
+                    mae=ood_results["mae"], mse=ood_results["mse"], ssim=ood_results["ssim"],
+                    ssim_qmap=ood_results["ssim_qmap"], y=ood_results["y"], y_hat=ood_results["y_hat"])
+
             torch_model = self.model.module_
             model_size=sum(p.numel() for p in torch_model.parameters())
             self.log_parameters(mlflow_client=mlflow_client, run=run, 
@@ -1560,6 +1570,48 @@ class InversionTaskProcessing(InferenceTaskProcessing):
             log.info(f"[ END ] Inversion finished.")
 
         return mse, mae, ssim
+
+    def _invert_single(self, mlflow_client=None, run=None, grid=None, label="",
+                       x=None, y=None, init_latent=None, lowres_img=None):
+        """Invert one target model: optimize the latent so the generator
+        regenerates `y`, then log the backpropagation-history figure under
+        `{label}_inversion_history.png` and return the per-target metrics.
+
+        init_latent: ready-made starting latent (the shared 'trained' init,
+                     encoded once by the caller).
+        lowres_img:  low-resolution image for the 'trained_lowres' init (the
+                     target's own suave3 version), encoded here.
+        'random'/'randomn'/'zeros' inits need no source image and are handled
+        by the inversion builder itself.
+        """
+        self.inversion.initialize() # construct a new inversion object
+
+        if init_latent is not None:
+            self.inversion.module_.set_latent(init_latent)
+        elif grid['latent_init'] == "trained_lowres":
+            assert lowres_img is not None, \
+                "latent_init='trained_lowres' requires the target's lowres image (multiscale data)"
+            self.inversion.module_.set_latent(self.predict(self.encoder, lowres_img))
+
+        self.inversion.partial_fit(x, y) # it is important to not call inversion.initialize() again after set_latent()
+
+        # Generate from inverted latent
+        y_hat = self.predict(self.generator, self.inversion.module_.latent)
+
+        # use mse (loss) and ssim (index) metrics
+        mse, _  = self.mse(y, y_hat)
+        mae, _  = self.mae(y, y_hat)
+        ssim, ssim_qmap = self.ssim(y, y_hat)
+        if self.g.verbose:
+            log.info(f"\t[ {label} ] MSE mean over test set is: {mse.mean()}")
+            log.info(f"\t[ {label} ] MAE mean over test set is: {mae.mean()}")
+            log.info(f"\t[ {label} ] SSIM mean over test set is: {ssim.mean()}")
+
+        # Log training history
+        latent_h, y_hat_h, loss_h, epoch_h = self._collect_history(self.g.gvars.get_training_history())
+        self.log_training_history(mlflow_client, run, label, latent_h, y_hat_h, loss_h, epoch_h)
+
+        return { "y_hat": y_hat, "y": y, "mse" : mse, "mae": mae, "ssim": ssim, "ssim_qmap": ssim_qmap}
 
     def log_training_history(self, mlflow_client, run, idx, z, y, loss, epoch):
         filename = f"{idx}_inversion_history"

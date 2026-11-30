@@ -172,6 +172,19 @@ if __name__ == "__main__":
         seed=args.seed
     )
 
+    # Optional OOD model ladders (Marmousi/Sigsbee) built by
+    # scripts/prepare_ood_models.py: inverted with the same treatment as the
+    # in-distribution targets (backpropagation-history figures + eval
+    # figures) but kept OUT of the final evaluation metrics — their metrics
+    # go to the separate 'inversion_ood' label (decision 2026-11-30).
+    if getattr(args, "ood_npz", None):
+        from src.utl.fm_types import SCALE_VERSION_NAMES
+        _ood = np.load(args.ood_npz)
+        _names = sorted({k.split("__")[0] for k in _ood.files})
+        gvars.ood_examples = [(nm, {v: _ood[f"{nm}__{v}"] for v in SCALE_VERSION_NAMES})
+                              for nm in _names]
+        log.info(f"OOD examples loaded: {[nm for nm, _ in gvars.ood_examples]}")
+
 
 
 print_lib_versions(verbose=gvars.is_verbose())

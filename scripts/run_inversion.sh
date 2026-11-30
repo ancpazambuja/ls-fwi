@@ -13,10 +13,14 @@
 # Knobs:
 #   ARCH [encdec] RES [high] DATASET [deep]
 #   K              optional, included in the label only
-#   LATENT_INIT    random | randomn | zeros | trained        [trained]
+#   LATENT_INIT    random | randomn | zeros | trained | trained_lowres [trained]
 #   LATENT_IDX     train-example index for 'trained'         [10]
 #   LR             Adam learning rate for the latent         [0.001]
 #   MAX_EPOCHS     latent-optimization iterations            [1000]
+#   OOD_NPZ        optional .npz with OOD model ladders      []
+#                  (Marmousi/Sigsbee, scripts/prepare_ood_models.py): they get
+#                  the same history/eval figures under the 'inversion_ood'
+#                  label and are excluded from the final inversion_* metrics
 #   MODEL_PATH     checkpoint source dir                     [$MODEL_LOAD_PATH]
 #   INV_EXPERIMENT MLflow experiment   [<arch>.<res>.inversion]
 #   DEVICE cuda:all | CUDA_ID | EXTRA_ARGS | VERBOSE_LEVEL | PYTHON
@@ -39,6 +43,7 @@ LATENT_IDX="${LATENT_IDX:-10}"
 LR="${LR:-0.001}"
 MAX_EPOCHS="${MAX_EPOCHS:-1000}"
 MODEL_PATH="${MODEL_PATH:-$MODEL_LOAD_PATH}"
+OOD_NPZ="${OOD_NPZ:-}"
 FM_TYPE="${FM_TYPE:-}"
 INV_EXPERIMENT="${INV_EXPERIMENT:-${ARCH}.${RES}res.inversion}"
 DEVICE="${DEVICE:-cuda:all}"
@@ -85,6 +90,7 @@ APP_ARGS=(--model_path="$MODEL_PATH"
           --dataset_type="$DATASET" --dataset_resolution="$RES"
           --model_arch="$ARCH" --seed="$SEED"
           --fm_type="$FM_TYPE"
+          --ood_npz="$OOD_NPZ"
           --max_epochs="$MAX_EPOCHS" --lr="$LR"
           --latent_init="$LATENT_INIT" --latent_init_idx="$LATENT_IDX"
           --device="$DEVICE" --verbose_level="$VERBOSE_LEVEL")
