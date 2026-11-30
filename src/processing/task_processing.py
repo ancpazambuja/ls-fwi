@@ -831,13 +831,13 @@ class RefitTaskProcessing(TaskProcessing):
                 mid = {1: Z[1::k][sel], 2: Z[2::k][sel]}
                 title_example = f"example {sel}"
             else:
-                name, versions = sel
+                versions = sel
                 Xv = np.stack([np.asarray(versions[v], dtype=np.float32).reshape(row_shape)
                                for v in SCALE_VERSION_NAMES])
                 Zv = torch.as_tensor(encoder.predict(Xv), dtype=torch.float32)
                 zl, zt = Zv[3], Zv[0]
                 mid = {1: Zv[1], 2: Zv[2]}
-                title_example = name
+                title_example = tag[4:]  # strip the "ood-" prefix
             for mode in ("interpolate", "extrapolate"):
                 lat, outs, alphas = self._interpolate_latent_points(
                     generator, zl, zt, num_interpolations, mode == "extrapolate")
