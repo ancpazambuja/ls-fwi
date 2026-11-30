@@ -789,6 +789,71 @@ class RefitTaskProcessing(TaskProcessing):
                 log.info(f"fm interpolation {v}: alpha mean={alpha.mean():.3f} "
                          f"(inside (0,1): {frac_inside:.0%}), perp_rel mean={rel.mean():.3f}")
 
+    def eval_lower2higher(self, mlflow_client=None, run=None, generator=None, encoder=None,
+                          num_interpolations=10, ood_examples=None):
+        """lower2higher_<interpolate|extrapolate> plots (user naming, 2026-11-29).
+
+        For each selected Example, walk the latent line from its lowres
+        version (suave3) to its true model and render the generator along
+        it. The Example's actual suave2/suave latents are appended as the
+        last two columns of the strip for direct visual comparison with the
+        path renders (does the path pass through/near the other
+        resolutions?). Interpolate: alpha in [0,1]. Extrapolate: alpha in
+        [-1,2] — beyond both ends (smoother-than-lowres and
+        sharper-than-true directions).
+
+        In-distribution selection (user decision (c)): the Examples with the
+        largest and smallest ||z(true)-z(lowres)||, plus a seeded random one
+        (tags: seg-max, seg-min, seg-rand). `ood_examples`: optional list of
+        (name, {version_name: (nz,nx) array}) with the four preprocessed
+        versions of an out-of-distribution model (tags: ood-<name>).
+        """
+        from src.utl.fm_types import SCALE_VERSION_NAMES
+        k = len(SCALE_VERSION_NAMES)
+        x = self.cropped_x_test
+        assert x.shape[0] % k == 0, \
+            f"Multiscale test layout broken: {x.shape[0]} rows is not a multiple of {k}"
+        row_shape = x.shape[1:]
+        Z = torch.as_tensor(encoder.predict(x), dtype=torch.float32).reshape(x.shape[0], -1)
+        n = x.shape[0] // k
+        z_low, z_true = Z[3::k], Z[0::k]
+        seg = (z_true - z_low).norm(dim=1)
+        rng = np.random.default_rng(self.g.gvars.get_seed())
+        picks = [("seg-max", int(seg.argmax())), ("seg-min", int(seg.argmin())),
+                 ("seg-rand", int(rng.integers(0, n)))]
+        if ood_examples:
+            picks += [(f"ood-{name.lower()}", versions) for name, versions in ood_examples]
+
+        for tag, sel in picks:
+            if isinstance(sel, int):
+                zl, zt = z_low[sel], z_true[sel]
+                mid = {1: Z[1::k][sel], 2: Z[2::k][sel]}
+                title_example = f"example {sel}"
+            else:
+                name, versions = sel
+                Xv = np.stack([np.asarray(versions[v], dtype=np.float32).reshape(row_shape)
+                               for v in SCALE_VERSION_NAMES])
+                Zv = torch.as_tensor(encoder.predict(Xv), dtype=torch.float32).reshape(k, -1)
+                zl, zt = Zv[3], Zv[0]
+                mid = {1: Zv[1], 2: Zv[2]}
+                title_example = name
+            for mode in ("interpolate", "extrapolate"):
+                lat, outs, alphas = self._interpolate_latent_points(
+                    generator, zl, zt, num_interpolations, mode == "extrapolate")
+                # append the actual middle-version latents (suave2, suave)
+                lat = torch.cat([lat, mid[2].unsqueeze(0), mid[1].unsqueeze(0)], dim=0)
+                outs = np.concatenate([outs,
+                                       generator.predict(mid[2].unsqueeze(0).cpu().numpy()),
+                                       generator.predict(mid[1].unsqueeze(0).cpu().numpy())], axis=0)
+                z_full = self._latent_to_full_image(lat)
+                label = (f"lower2higher {mode} ({title_example}) | "
+                         f"last two columns: suave2, suave (actual versions)")
+                fig = self._plot_zy(lat, z_full, torch.as_tensor(outs), label)
+                fname = f"lower2higher_{mode}_latent_space_smoothness__{tag}.png"
+                mlflow_client.log_figure(run.info.run_id, fig, fname)
+                if self.g.verbose:
+                    log.info(f"logged {fname}")
+
 
 class TaskProcessingGlobals:
     """
@@ -880,12 +945,16 @@ class InferenceTaskProcessing(RefitTaskProcessing):
             mse, mae, ssim, _ = self.eval_autoencoder(mlflow_client, run, self.model)
             mse, mae, ssim, _ = self.eval_generator(mlflow_client, run, self.generator, self.encoder)
 
-            # Multiscale diagnostic: does the straight latent path from the
+            # Multiscale diagnostics: does the straight latent path from the
             # lowres version to the true model pass through/near the other
-            # scale versions of the same Example?
+            # scale versions of the same Example? + the lower2higher plot
+            # family (largest/smallest/random segments + OOD models)
             fm_type = self.g.gvars.get_fm_type()
             if fm_type is not None and is_multiscale(fm_type):
                 self.log_latent_interpolation(mlflow_client=mlflow_client, run=run, encoder=self.encoder)
+                self.eval_lower2higher(mlflow_client=mlflow_client, run=run,
+                                       generator=self.generator, encoder=self.encoder,
+                                       ood_examples=getattr(self, "ood_examples", None))
 
             p_diff = self.eval_latent_space_smoothness(mlflow_client, run, self.generator, self.encoder,num_interpolations=15)
             _ = self.eval_latent_space_smoothness(mlflow_client, run, self.generator, self.encoder,num_interpolations=15, extrapolate=True)
@@ -1159,9 +1228,17 @@ class InferenceTaskProcessing(RefitTaskProcessing):
     def eval_latent_space_smoothness( self, mlflow_client, run, generator, encoder, num_interpolations=10, extrapolate=False):
         """
         Evaluate latent-space smoothness.
-        """
 
-        latent_vectors, distance_matrix = self._build_latent_vectors_and_cosine_distance(encoder=encoder, X=self.cropped_x_test)
+        The endpoint pool is the TRUE velocity models only (highest
+        resolution): under the multiscale layout the test stack interleaves
+        four versions per Example, and a distance matrix over all rows would
+        let max/min/random pick smoothed versions or near-duplicate version
+        pairs (user-reported misbehaviour, 2026-11-29). SR runs are
+        unaffected (stride 1 over true-only rows).
+        """
+        fm_type_ = self.g.gvars.get_fm_type()
+        k = len(SCALE_VERSION_NAMES) if (fm_type_ and is_multiscale(fm_type_)) else 1
+        latent_vectors, distance_matrix = self._build_latent_vectors_and_cosine_distance(encoder=encoder, X=self.cropped_x_test[0::k])
 
         p_diff = dict()
 
