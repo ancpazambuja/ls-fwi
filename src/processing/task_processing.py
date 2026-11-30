@@ -1555,6 +1555,27 @@ class InversionTaskProcessing(InferenceTaskProcessing):
                     init_latent=init_latent, lowres_img=lowres_img,
                     log_history=(idx in fig_idx_set))
 
+            # Log the in-distribution metrics BEFORE touching the OOD
+            # targets — a failure in the OOD block must never destroy the
+            # main all-example metric.
+            results = self._collect_results(inverted_models)
+
+            mse = results["mse"]
+            mae = results["mae"]
+            ssim = results["ssim"]
+            ssim_qmap = results["ssim_qmap"]
+            y = results["y"]
+            y_hat = results["y_hat"]
+
+            log.info(f"y.shape = {y.shape}")
+
+            self.log_evaluation_results(
+                mlflow_client=mlflow_client, run=run, label="inversion",
+                mae=mae, mse=mse, ssim=ssim, ssim_qmap=ssim_qmap, 
+                y=y, y_hat=y_hat,
+                fig_samples=sorted(fig_idx_set)
+            )
+
             # OOD targets (Marmousi/Sigsbee): the identical treatment — same
             # init logic, same backpropagation-history figures — but their
             # metrics are logged under the separate 'inversion_ood' label and
@@ -1574,24 +1595,6 @@ class InversionTaskProcessing(InferenceTaskProcessing):
                 inverted_ood[name.lower()] = self._invert_single(
                     mlflow_client=mlflow_client, run=run, grid=grid, label=name.lower(),
                     x=y_ood, y=y_ood, init_latent=init_latent, lowres_img=lowres_img)
-
-            results = self._collect_results(inverted_models) 
-
-            mse = results["mse"]
-            mae = results["mae"]
-            ssim = results["ssim"]
-            ssim_qmap = results["ssim_qmap"]
-            y = results["y"]
-            y_hat = results["y_hat"]
-
-            log.info(f"y.shape = {y.shape}")
-
-            self.log_evaluation_results(
-                mlflow_client=mlflow_client, run=run, label="inversion",
-                mae=mae, mse=mse, ssim=ssim, ssim_qmap=ssim_qmap, 
-                y=y, y_hat=y_hat,
-                fig_samples=sorted(fig_idx_set)
-            )
 
             # OOD models: same figures/metric keys under a separate label so
             # they never blend into the final in-distribution aggregates.
