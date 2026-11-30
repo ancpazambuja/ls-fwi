@@ -31,6 +31,12 @@ INITS   = ["random", "randomn", "zeros", "trained", "trained_lowres", "trained_l
 EPS     = [50, 100, 500, 1000]
 OP_LR, OP_EP = "0.1", 1000          # grid-selected operating point
 INV_EXP = "encdec.highres.inversion"
+REFIT_EXP_PREFIX = "encdec.highres.refit.seed."
+SR_WINNER_LR = {3: "0.01", 5: "0.0005", 7: "0.0005", 9: "0.0001", 13: "0.0001"}  # SR gs winners
+
+def all_refit_experiments():
+    return sorted(e.name for e in client.search_experiments(view_type=ViewType.ACTIVE_ONLY)
+                  if e.name.startswith(REFIT_EXP_PREFIX))
 
 def search_runs(exp_name):
     exp = client.get_experiment_by_name(exp_name)
@@ -85,13 +91,40 @@ for r in search_runs(INV_EXP):
         ssim=mv.get("inversion_ssim_mean_test_set"),
         ood_mse=mv.get("inversion_ood_mse_mean_test_set"),
         ood_ssim=mv.get("inversion_ood_ssim_mean_test_set"),
-        status=r.info.status, run_id=r.info.run_id))
-inv = pd.DataFrame(rows).sort_values("run_id").drop_duplicates(
+        status=r.info.status, start=r.info.start_time, run_id=r.info.run_id))
+inv = pd.DataFrame(rows).sort_values("start").drop_duplicates(
     subset=["fm_type", "seed", "init", "lr", "epochs", "refit8"], keep="last")
 inv = inv[inv.status == "FINISHED"].drop(columns="status")
 
 print("inversion runs loaded:", len(inv))
 print(inv.groupby(["fm_type", "kernel"]).size().rename("n_runs").to_frame().T)
+
+# ---- refit runs (both engines): AE quality + cost per kernel ----------------
+# SR refit names carry "<n>x<n>"; MR refit names too ("REFIT_high_5x5_...").
+# MSE compared: SR mse_mean_test_set (single-scale test) vs MR fm_mse_test_true
+# (true-version slice of the 4x stack) — same Examples, true models only.
+refit_rows = []
+for ename in all_refit_experiments():
+    seed = int(ename.rsplit(".", 1)[1])
+    for r in search_runs(ename):
+        t = dict(r.data.tags); fm = t.get("fm.type")
+        if fm not in (FM_MR, FM_SR):
+            continue
+        m = KX_PAT.search(t.get("mlflow.runName", ""))
+        if not m:
+            continue
+        mv = r.data.metrics
+        mse = mv.get("fm_mse_test_true") if fm == FM_MR else mv.get("mse_mean_test_set")
+        if mse is None:
+            continue
+        dur = (r.info.end_time - r.info.start_time) / 3.6e6 if r.info.end_time else np.nan
+        refit_rows.append(dict(fm_type=fm, kernel=int(m.group(1)), seed=seed,
+                               lr=dict(r.data.params).get("lr"), mse=mse,
+                               hours=dur, start=r.info.start_time, run_id=r.info.run_id))
+refits = pd.DataFrame(refit_rows).sort_values("start").drop_duplicates(
+    subset=["fm_type", "kernel", "seed"], keep="last")
+print("refit runs loaded (dedup per engine/kernel/seed):", len(refits))
+print(refits.groupby(["fm_type", "kernel"]).size().rename("n").to_frame().T)
 
 def seed_mean(df, col):
     """mean over refit seeds of a per-run metric"""
@@ -184,10 +217,46 @@ t4 = pivot(inv[(inv.fm_type == FM_MR) & (inv.epochs == OP_EP)], "ood_mse")
 t4.round(6)'''
 
 MD_VS = '''\
-## 5 · MR vs SR at the same operating point (lr=0.1, e1000)
+## 5 · MR vs SR — as far as the data allows
 
-The SR sweep (240 runs, single-scale models) vs the MR pilot (multiscale FM).
-Same metric, same three targets; the engines differ (SR refit lr 0.0005 vs MR 0.01 — known confound).'''
+Comparable today: **(a) refit quality** — reconstruction of the TRUE test models, SR per kernel at
+its gs-winner lr vs MR 5×5; **(b) inversion** at the same operating point (lr=0.1, e1000).
+**Not comparable (MR-only):** OOD inversions and the latent-space smoothness diagnostics — SR has
+no suave ladder and predates the OOD reporting. Known confound: the engines differ in refit data
+(4× multiscale rows vs single scale) and gs-chosen lr (MR 0.01 vs SR 0.0005 for 5×5).'''
+
+REFIT_TABLE = '''\
+qual = []
+for (fm, k), g in refits.groupby(["fm_type", "kernel"]):
+    if fm == FM_SR:
+        g = g[g.lr == SR_WINNER_LR.get(int(k))]
+        if g.empty:
+            continue
+    qual.append(dict(engine="MR" if fm == FM_MR else "SR", kernel=int(k), n_refits=len(g),
+                     mse=g.mse.mean(), hours=g.hours.mean()))
+qual = pd.DataFrame(qual).sort_values(["engine", "kernel"]).set_index(["engine", "kernel"])
+qual.round(6)'''
+
+PLOT_REFIT = '''\
+fig, ax = plt.subplots(figsize=(7.2, 4.0))
+srq = qual.xs("SR", level="engine")
+ax.bar(["%dx%d" % (int(k), int(k)) for k in srq.index], srq.mse.values,
+       color="#999999", label="SR refits (gs-winner lr)")
+for k, row in qual.xs("MR", level="engine").iterrows():
+    ax.axhline(row.mse, color="#1f77b4", ls="--", lw=1.5,
+               label="MR %dx%d (fm_mse_test_true)" % (int(k), int(k)))
+ax.set_yscale("log")
+ax.set_ylabel("test reconstruction MSE (seeds avg)")
+ax.set_title("Refit quality per kernel — SR vs MR")
+ax.grid(alpha=.3, axis="y"); ax.legend(fontsize=8)
+fig.tight_layout(); plt.show()'''
+
+MD_VS_INV = '''\
+### 5b · Inversion at the operating point (lr=0.1, e1000)
+
+SR sweep (240 runs, single-scale engines) vs the MR pilot (multiscale FM), same metric, same three
+target Examples. SR has no suave/ladder concept — its `trained` init encodes a full-resolution
+different Example, the concept MR's `trained_lowres_train` isolates in smooth form.'''
 
 T5 = '''\
 sr = inv[(inv.fm_type == FM_SR) & (inv.lr == OP_LR) & (inv.epochs == OP_EP)]
@@ -217,10 +286,10 @@ ax.grid(alpha=.3, axis="y"); fig.tight_layout(); plt.show()
 t5.groupby("engine").mse.min().round(6)'''
 
 MD_CAMP = '''\
-## 6 · Per-kernel campaign view (auto-extends)
+## 6 · Per-kernel campaign view — inversions (auto-extends)
 
-This section renders whatever kernels exist in MLflow. Today: the 5×5 pilot.
-As the campaign's per-kernel gs → refits → inversions land (3×3, 7×7, 9×9, 13×13),
+Inversion bests per kernel, seeds averaged. This section renders whatever kernels exist in MLflow.
+Today: the 5×5 pilot. As the campaign's per-kernel inversions land (3×3, 7×7, 9×9, 13×13),
 they appear here without notebook changes.'''
 
 CAMP = '''\
@@ -240,16 +309,22 @@ camp.round(6)'''
 MD_CAVEATS = '''\
 ## Caveats & reading notes
 
+- **Scope of this notebook: inversions only.** Refit data appears solely as the SR-vs-MR quality
+  baseline (§5a); gs/inference summaries (e.g., the latent-space smoothness study) are separate
+  future artifacts.
 - **Final metrics** (`inversion_mse_*_test_set`) cover only the three inverted in-distribution
   Examples {1, 10, 20} (true versions) — the `_test_set` suffix is a historical naming carry-over.
 - **OOD** (`inversion_ood_*`) = Marmousi + Sigsbee true versions, separate label, never in the
   final aggregates. For the OOD models SSIM ranks differently than MSE (Sigsbee's salt concentrates
   large errors at few pixels; Marmousi spreads small errors over fine texture).
+- **Refit comparison (§5a)**: SR `mse_mean_test_set` (single-scale test) vs MR `fm_mse_test_true`
+  (true-version slice of the 4× stack) — same Examples, true models only. SR refits include
+  duplicate launches (~20 runs/kernel); deduplicated to the latest per (kernel, seed).
 - Seeds averaged: pilot refits 7 / 79 / 571 (MR 5×5 gs winner lr=0.01). The SR engines used their
   own per-kernel gs winners (0.0005 for 5×5) — engine comparison, not a controlled refit ablation.
 - Inversions at lr=0.1: converged by e500; e50/e100 at lr=0.1 are mid-flight values, not operating points.
-- Source: MLflow `encdec.highres.inversion`, tags `fm.type` ∈ {AE_MR_A, AE_SR}; refit kernels
-  resolved from refit run names (`<n>x<n>`) and MR labels (`_k<n>_`).'''
+- Source: MLflow `encdec.highres.inversion` (+ refit experiments for §5a), tags `fm.type` ∈
+  {AE_MR_A, AE_SR}; kernels resolved from run names (`<n>x<n>`, MR labels `_k<n>_`).'''
 
 cells = [
     md("# FM Multiscale Campaign — Inversion Summary\n\n"
@@ -264,7 +339,8 @@ cells = [
     md(MD_T2), code(T2), code(PLOT_EP),
     md(MD_ABL), code(T3), code(PLOT_INIT),
     md(MD_OOD), code(T4),
-    md(MD_VS), code(T5),
+    md(MD_VS), code(REFIT_TABLE), code(PLOT_REFIT),
+    md(MD_VS_INV), code(T5),
     md(MD_CAMP), code(CAMP),
     md(MD_CAVEATS),
 ]
