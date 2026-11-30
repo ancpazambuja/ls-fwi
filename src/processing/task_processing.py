@@ -1516,9 +1516,9 @@ class InversionTaskProcessing(InferenceTaskProcessing):
             inverted_ood = dict()
             for name, versions in (getattr(self.g.gvars, "ood_examples", None) or []):
                 y_ood = torch.as_tensor(np.asarray(versions["true"], dtype=np.float32)[None, None])
-                assert y_ood.shape == tuple(self.cropped_y_test.shape[1:]), (
+                assert y_ood.shape[-2:] == self.cropped_y_test.shape[-2:], (
                     f"OOD '{name}' grid {tuple(y_ood.shape)} differs from the model "
-                    f"input grid {tuple(self.cropped_y_test.shape[1:])}")
+                    f"input grid {tuple(self.cropped_y_test.shape)}")
                 lowres_img = None
                 if row_scale > 1:
                     lowres_img = torch.as_tensor(
