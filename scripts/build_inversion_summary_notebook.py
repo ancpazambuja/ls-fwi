@@ -296,13 +296,14 @@ MD_CONCL = '''\
 2. **Latent init barely matters at converged budgets.** Across the 6-init × 3-lr recipe space the
    top recipes span < 0.003 SSIM per engine; no latent cycle-skipping is observed for either
    engine. LR=0.1 and 0.05 are equivalent.
-3. **Example difficulty is weakly structured and only moderately shared between engines.** With
-   per-example errors mapped to real dataset indices (§5): per-example MSE spreads only ×2 within
-   an engine, the example main effect explains ~8% of the variance, and engine-level rank
-   agreement is moderate (ρ = 0.41 MSE / 0.66 SSIM) — unlike the all-architecture agreement
-   reported in Azambuja et al. (Calibration of Spatial Support). The engine verdict is therefore
-   not resting on the mean alone: MR beats SR on 97.6% of matched (seed, example) units in MSE
-   and 94.4% in SSIM — near-uniform head-to-head.
+3. **Example difficulty is real and only moderately shared between engines.** With per-example
+   errors mapped to real dataset indices (§5), per-example MSE spans more than an order of
+   magnitude across matched units (SR ×18), yet the example main effect is modest and engine-level
+   rank agreement is moderate (ρ = 0.41 MSE / 0.66 SSIM) — unlike the all-architecture agreement
+   reported in Azambuja et al. (Calibration of Spatial Support). The engine verdict therefore does
+   not rest on the mean alone: MR beats SR on 97.6% of matched (seed, example) units in MSE and
+   94.4% in SSIM — near-uniform head-to-head, with the remaining exceptions concentrated in the
+   high-difficulty tail.
 4. **No OOD cliff.** OOD SSIM (~0.94 for both engines at the recommended recipe) *exceeds* the
    in-distribution mean — Marmousi/Sigsbee are not harder for the latent inversion (Sigsbee's
    salt concentrates MSE at few pixels while SSIM stays high).
