@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Notebook style: see docs/notebook_style.md (plain-language text,
+# "How to read it" guidance, plots grouped by data source).
 """Build the final-eval campaign report notebook.
 
 Single source of truth: MLflow experiment `encdec.highres.inversion.final.eval`

@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Build the per-example analysis DEBUG notebook (auxiliary plots).
 
+Style: follow docs/notebook_style.md (plain-language, "How to read it"
+per figure, plots grouped by data source).
+
 Companion to notebooks/inversion_campaign_summary.ipynb: repeats the SR x MR
 analysis piece by piece with plain-language explanations. Organized in three
 parts: (1) final per-example results of the fleet, (2) the two instrumented
