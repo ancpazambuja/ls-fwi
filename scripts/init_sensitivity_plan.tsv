@@ -1,0 +1,21 @@
+# init-sensitivity fleet extension: trained_lowres_train @ train example 500
+# baseline = fleet trained_lowres_train @ example 10 (same seed => same split)
+# tag	K	FM_TYPE	SEED	REFIT_RUN_ID	REFIT_EXPERIMENT
+sr_seed7_init500	3	AE_SR	7	6d115baa522d44ccb0a570ac42caf302	encdec.highres.refit.seed.7
+sr_seed79_init500	3	AE_SR	79	8809f28345a04fcdac8bad3d98f76cba	encdec.highres.refit.seed.79
+sr_seed181_init500	3	AE_SR	181	89c4c21b2cca4b9e8d3cd3408f57696b	encdec.highres.refit.seed.181
+sr_seed307_init500	3	AE_SR	307	50fd37ef2587416eaf1c0501ab6ecfb8	encdec.highres.refit.seed.307
+sr_seed433_init500	3	AE_SR	433	9f24f6abadb24e4fb20f0f4e487560af	encdec.highres.refit.seed.433
+sr_seed571_init500	3	AE_SR	571	6ac32f7bda1f4675ad23525c1da2469c	encdec.highres.refit.seed.571
+sr_seed701_init500	3	AE_SR	701	f2c419e91ef241c0b6b4124c32c21292	encdec.highres.refit.seed.701
+sr_seed853_init500	3	AE_SR	853	d962c088715f40ca81da414902806220	encdec.highres.refit.seed.853
+sr_seed997_init500	3	AE_SR	997	82299db624d648f09bf9f57a9157daf4	encdec.highres.refit.seed.997
+mr_seed7_init500	5	AE_MR_A	7	3d0adbfb21004e2b999abbc2150847ec	encdec.highres.refit.seed.7
+mr_seed79_init500	5	AE_MR_A	79	4b2cc79ee83641adad193b27c548fe23	encdec.highres.refit.seed.79
+mr_seed181_init500	5	AE_MR_A	181	c80377be4370491f96f05b0d797156f2	encdec.highres.refit.seed.181
+mr_seed307_init500	5	AE_MR_A	307	9c62e215bf4c45a7b8583025690598cb	encdec.highres.refit.seed.307
+mr_seed433_init500	5	AE_MR_A	433	b4a0e8e486fc4df4a12f2961e5042413	encdec.highres.refit.seed.433
+mr_seed571_init500	5	AE_MR_A	571	d57561cd81a7458c9681a6301cf1068b	encdec.highres.refit.seed.571
+mr_seed853_init500	5	AE_MR_A	853	22485a27d6ad4c7480e70b631da7eef7	encdec.highres.refit.seed.853
+mr_seed997_init500	5	AE_MR_A	997	fc846c0063854df1b71ae151f1aa62eb	encdec.highres.refit.seed.997
+mr_seed1129_init500	5	AE_MR_A	1129	b15d11a9d071424f88544e4e7ecf1f5b	encdec.highres.refit.seed.1129
