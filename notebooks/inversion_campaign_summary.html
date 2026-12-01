@@ -7510,23 +7510,22 @@ a.anchor-link {
 <!-- End of mermaid configuration --></head>
 <body class="jp-Notebook" data-jp-theme-light="true" data-jp-theme-name="JupyterLab Light">
 <main>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=a1ea1c9e">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=5f18d4ad">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h1 id="FM-Multiscale-Campaign-%E2%80%94-Inversion-Summary">FM Multiscale Campaign — Inversion Summary<a class="anchor-link" href="#FM-Multiscale-Campaign-%E2%80%94-Inversion-Summary">¶</a></h1><p>Live summary of the latent-inversion grid for the multiscale foundation model (MR), planned to
-cover <strong>the whole inversion campaign (all kernel sizes: 3×3, 5×5, 7×7, 9×9, 13×13)</strong>.</p>
-<p><strong>Lifecycle</strong>: campaign monitor → frozen report. All prior sections read the pilot experiment;
-<strong>§7 is the frozen final evaluation</strong>: SR-k3 and MR-k5, 10 seeds × 6 inits × 3 lrs, e1000,
-all-example metric (360 runs in <code>encdec.highres.inversion.final.eval</code>), with the written
-Conclusions at the end.</p>
+<h1 id="FM-Multiscale-Campaign-%E2%80%94-Final-Evaluation-Report">FM Multiscale Campaign — Final Evaluation Report<a class="anchor-link" href="#FM-Multiscale-Campaign-%E2%80%94-Final-Evaluation-Report">¶</a></h1><p>Frozen evaluation of the latent-inversion recipe space for the multiscale foundation model
+(MR 5×5) against the single-scale engine (SR 3×3): <strong>10 seeds × 6 inits × 3 lrs, e1000,
+all-example metric — 360 runs</strong> in <code>encdec.highres.inversion.final.eval</code>.</p>
+<p>Sections: engine comparison · recipe grid · best recipes with seed-level 95% CIs ·
+per-example SSIM distributions vs the 0.7/0.8/0.9/0.95 reference lines · OOD · Conclusions.</p>
 </div>
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=46f0ac8d">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=2c62e9a4">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -7536,7 +7535,7 @@ Conclusions at the end.</p>
 </div>
 </div>
 </div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=785996e5">
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=980414c7">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -7545,29 +7544,28 @@ Conclusions at the end.</p>
 <div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="cm-editor cm-s-jupyter">
 <div class="highlight hl-ipython3"><pre><span></span><span class="kn">import</span> <span class="nn">os</span><span class="o">,</span> <span class="nn">re</span>
-<span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="s2">"MPLBACKEND"</span><span class="p">,</span> <span class="s2">"Agg"</span><span class="p">)</span>
 <span class="kn">import</span> <span class="nn">numpy</span> <span class="k">as</span> <span class="nn">np</span>
 <span class="kn">import</span> <span class="nn">pandas</span> <span class="k">as</span> <span class="nn">pd</span>
 <span class="kn">import</span> <span class="nn">matplotlib.pyplot</span> <span class="k">as</span> <span class="nn">plt</span>
+<span class="kn">from</span> <span class="nn">scipy</span> <span class="kn">import</span> <span class="n">stats</span>
 <span class="kn">from</span> <span class="nn">mlflow.tracking</span> <span class="kn">import</span> <span class="n">MlflowClient</span>
 <span class="kn">from</span> <span class="nn">mlflow.entities</span> <span class="kn">import</span> <span class="n">ViewType</span>
+
+<span class="c1"># NOTE: no MPLBACKEND=Agg here — under ipykernel the inline backend must stay</span>
+<span class="c1"># active so plt.show() embeds figures into the notebook (Agg silently drops them).</span>
 
 <span class="n">MLFLOW_URI</span> <span class="o">=</span> <span class="s2">"http://gr14sm02.ep.petrobras.com.br:31947/"</span>  <span class="c1"># root URI; MlflowClient appends /api/2.0/mlflow</span>
 <span class="n">client</span> <span class="o">=</span> <span class="n">MlflowClient</span><span class="p">(</span><span class="n">tracking_uri</span><span class="o">=</span><span class="n">MLFLOW_URI</span><span class="p">)</span>
 
 <span class="c1"># ---- campaign scope ---------------------------------------------------------</span>
+<span class="c1"># Evaluations read ONLY the final-eval experiment. The legacy pilot experiment</span>
+<span class="c1"># (encdec.highres.inversion) is kept for reference/debug and is not consumed.</span>
 <span class="n">FM_MR</span><span class="p">,</span> <span class="n">FM_SR</span> <span class="o">=</span> <span class="s2">"AE_MR_A"</span><span class="p">,</span> <span class="s2">"AE_SR"</span>
-<span class="n">KERNELS</span> <span class="o">=</span> <span class="p">[</span><span class="mi">3</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="mi">7</span><span class="p">,</span> <span class="mi">9</span><span class="p">,</span> <span class="mi">13</span><span class="p">]</span>          <span class="c1"># full campaign; sections auto-extend</span>
-<span class="n">SEEDS</span>   <span class="o">=</span> <span class="p">[</span><span class="mi">7</span><span class="p">,</span> <span class="mi">79</span><span class="p">,</span> <span class="mi">571</span><span class="p">]</span>              <span class="c1"># pilot seeds (campaign adds 7 more per kernel)</span>
-<span class="n">LRS</span>     <span class="o">=</span> <span class="p">[</span><span class="s2">"0.001"</span><span class="p">,</span> <span class="s2">"0.01"</span><span class="p">,</span> <span class="s2">"0.1"</span><span class="p">,</span> <span class="s2">"0.5"</span><span class="p">,</span> <span class="s2">"1.0"</span><span class="p">]</span>
-<span class="n">INITS</span>   <span class="o">=</span> <span class="p">[</span><span class="s2">"random"</span><span class="p">,</span> <span class="s2">"randomn"</span><span class="p">,</span> <span class="s2">"zeros"</span><span class="p">,</span> <span class="s2">"trained"</span><span class="p">,</span> <span class="s2">"trained_lowres"</span><span class="p">,</span> <span class="s2">"trained_lowres_train"</span><span class="p">]</span>
-<span class="n">EPS</span>     <span class="o">=</span> <span class="p">[</span><span class="mi">50</span><span class="p">,</span> <span class="mi">100</span><span class="p">,</span> <span class="mi">500</span><span class="p">,</span> <span class="mi">1000</span><span class="p">]</span>
-<span class="n">OP_LR</span><span class="p">,</span> <span class="n">OP_EP</span> <span class="o">=</span> <span class="s2">"0.1"</span><span class="p">,</span> <span class="mi">1000</span>          <span class="c1"># grid-selected operating point</span>
-<span class="n">FIX_INIT</span>    <span class="o">=</span> <span class="s2">"trained_lowres"</span>      <span class="c1"># fixed-recipe read of the kernel-trend figure</span>
-<span class="n">INV_EXP</span> <span class="o">=</span> <span class="s2">"encdec.highres.inversion"</span>
 <span class="n">FE_EXP</span>  <span class="o">=</span> <span class="s2">"encdec.highres.inversion.final.eval"</span>
-<span class="n">REFIT_EXP_PREFIX</span> <span class="o">=</span> <span class="s2">"encdec.highres.refit.seed."</span>
-<span class="n">SR_WINNER_LR</span> <span class="o">=</span> <span class="p">{</span><span class="mi">3</span><span class="p">:</span> <span class="s2">"0.01"</span><span class="p">,</span> <span class="mi">5</span><span class="p">:</span> <span class="s2">"0.0005"</span><span class="p">,</span> <span class="mi">7</span><span class="p">:</span> <span class="s2">"0.0005"</span><span class="p">,</span> <span class="mi">9</span><span class="p">:</span> <span class="s2">"0.0001"</span><span class="p">,</span> <span class="mi">13</span><span class="p">:</span> <span class="s2">"0.0001"</span><span class="p">}</span>  <span class="c1"># SR gs winners</span>
+<span class="n">INITS</span>   <span class="o">=</span> <span class="p">[</span><span class="s2">"random"</span><span class="p">,</span> <span class="s2">"randomn"</span><span class="p">,</span> <span class="s2">"zeros"</span><span class="p">,</span> <span class="s2">"trained"</span><span class="p">,</span> <span class="s2">"trained_lowres"</span><span class="p">,</span> <span class="s2">"trained_lowres_train"</span><span class="p">]</span>
+<span class="n">LRS</span>     <span class="o">=</span> <span class="p">[</span><span class="s2">"0.05"</span><span class="p">,</span> <span class="s2">"0.1"</span><span class="p">,</span> <span class="s2">"0.5"</span><span class="p">]</span>
+<span class="n">OP_INIT</span><span class="p">,</span> <span class="n">OP_LR</span> <span class="o">=</span> <span class="s2">"trained_lowres"</span><span class="p">,</span> <span class="s2">"0.1"</span>   <span class="c1"># recommended recipe</span>
+<span class="n">SSIM_LINES</span> <span class="o">=</span> <span class="p">(</span><span class="mf">0.7</span><span class="p">,</span> <span class="mf">0.8</span><span class="p">,</span> <span class="mf">0.9</span><span class="p">,</span> <span class="mf">0.95</span><span class="p">)</span>         <span class="c1"># "when and whether achieved" reference lines</span>
 
 <span class="k">def</span> <span class="nf">search_runs</span><span class="p">(</span><span class="n">exp_name</span><span class="p">):</span>
     <span class="n">exp</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">get_experiment_by_name</span><span class="p">(</span><span class="n">exp_name</span><span class="p">)</span>
@@ -7582,11 +7580,7 @@ Conclusions at the end.</p>
         <span class="k">if</span> <span class="ow">not</span> <span class="n">token</span><span class="p">:</span>
             <span class="k">return</span> <span class="n">runs</span>
 
-<span class="k">def</span> <span class="nf">all_refit_experiments</span><span class="p">():</span>
-    <span class="k">return</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">e</span><span class="o">.</span><span class="n">name</span> <span class="k">for</span> <span class="n">e</span> <span class="ow">in</span> <span class="n">client</span><span class="o">.</span><span class="n">search_experiments</span><span class="p">(</span><span class="n">view_type</span><span class="o">=</span><span class="n">ViewType</span><span class="o">.</span><span class="n">ACTIVE_ONLY</span><span class="p">)</span>
-                  <span class="k">if</span> <span class="n">e</span><span class="o">.</span><span class="n">name</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="n">REFIT_EXP_PREFIX</span><span class="p">))</span>
-
-<span class="k">def</span> <span class="nf">fmt_ms</span><span class="p">(</span><span class="n">mean</span><span class="p">,</span> <span class="n">std</span><span class="p">,</span> <span class="n">nd</span><span class="o">=</span><span class="mi">6</span><span class="p">):</span>
+<span class="k">def</span> <span class="nf">fmt_ms</span><span class="p">(</span><span class="n">mean</span><span class="p">,</span> <span class="n">std</span><span class="p">,</span> <span class="n">nd</span><span class="o">=</span><span class="mi">4</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""'mean ± std' string table (std NaN -&gt; 0)"""</span>
     <span class="k">return</span> <span class="n">mean</span><span class="o">.</span><span class="n">round</span><span class="p">(</span><span class="n">nd</span><span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="nb">str</span><span class="p">)</span> <span class="o">+</span> <span class="s2">" ± "</span> <span class="o">+</span> <span class="n">std</span><span class="o">.</span><span class="n">fillna</span><span class="p">(</span><span class="mf">0.0</span><span class="p">)</span><span class="o">.</span><span class="n">round</span><span class="p">(</span><span class="n">nd</span><span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="nb">str</span><span class="p">)</span>
 </pre></div>
@@ -7594,7 +7588,7 @@ Conclusions at the end.</p>
 </div>
 </div>
 </div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=f7534163">
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=54a71e93">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -7602,1200 +7596,13 @@ Conclusions at the end.</p>
 <div class="jp-InputPrompt jp-InputArea-prompt">In [2]:</div>
 <div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="cm-editor cm-s-jupyter">
-<div class="highlight hl-ipython3"><pre><span></span><span class="c1"># ---- fetch + parse ----------------------------------------------------------</span>
-<span class="c1"># Inversion run label:</span>
-<span class="c1">#   MR: ENCDEC_INV_highres_k5_deeper_seed571_&lt;init&gt;_lr&lt;lr&gt;_e&lt;ep&gt;_r&lt;refit8&gt;...</span>
-<span class="c1">#   SR: REFIT__ENCDEC_INV_highres_deeper_seed571_&lt;init&gt;_lr&lt;lr&gt;_e&lt;ep&gt;_r&lt;refit8&gt;...</span>
+<div class="highlight hl-ipython3"><pre><span></span><span class="c1"># ---- fetch the final-eval fleet ----------------------------------------------</span>
+<span class="c1"># Run label: REFIT__ENCDEC_INV_highres_k&lt;K&gt;_deeper_seed&lt;S&gt;_&lt;init&gt;_lr&lt;lr&gt;_e1000_r&lt;refit8&gt;...</span>
 <span class="n">RUN_PAT</span> <span class="o">=</span> <span class="n">re</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span>
-    <span class="sa">r</span><span class="s2">"(?:REFIT__)?ENCDEC_INV_highres(?:_k(?P&lt;k&gt;\d+))?_deeper_seed(?P&lt;seed&gt;\d+)_(?P&lt;init&gt;.+)"</span>
+    <span class="sa">r</span><span class="s2">"(?:REFIT__)?ENCDEC_INV_highres_k(?P&lt;k&gt;\d+)_deeper_seed(?P&lt;seed&gt;\d+)_(?P&lt;init&gt;.+)"</span>
     <span class="sa">r</span><span class="s2">"_lr(?P&lt;lr&gt;[0-9.]+)_e(?P&lt;ep&gt;\d+)_r(?P&lt;refit&gt;[0-9a-f]</span><span class="si">{8}</span><span class="s2">)(?:_|$)"</span><span class="p">)</span>
-<span class="n">KX_PAT</span> <span class="o">=</span> <span class="n">re</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="sa">r</span><span class="s2">"_(\d+)x\d+_"</span><span class="p">)</span>
 
-<span class="c1"># kernel per refit short-id (SR refit names carry "&lt;n&gt;x&lt;n&gt;"; MR labels carry _k&lt;n&gt;_)</span>
-<span class="n">refit_kernel</span> <span class="o">=</span> <span class="p">{}</span>
-<span class="k">for</span> <span class="n">ename</span> <span class="ow">in</span> <span class="n">all_refit_experiments</span><span class="p">():</span>
-    <span class="k">for</span> <span class="n">r</span> <span class="ow">in</span> <span class="n">search_runs</span><span class="p">(</span><span class="n">ename</span><span class="p">):</span>
-        <span class="n">t</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span><span class="n">r</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">tags</span><span class="p">)</span>
-        <span class="k">if</span> <span class="n">t</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"fm.type"</span><span class="p">)</span> <span class="o">!=</span> <span class="n">FM_SR</span><span class="p">:</span>
-            <span class="k">continue</span>
-        <span class="n">m</span> <span class="o">=</span> <span class="n">KX_PAT</span><span class="o">.</span><span class="n">search</span><span class="p">(</span><span class="n">t</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"mlflow.runName"</span><span class="p">,</span> <span class="s2">""</span><span class="p">))</span>
-        <span class="k">if</span> <span class="n">m</span><span class="p">:</span>
-            <span class="n">refit_kernel</span><span class="p">[</span><span class="n">r</span><span class="o">.</span><span class="n">info</span><span class="o">.</span><span class="n">run_id</span><span class="p">[:</span><span class="mi">8</span><span class="p">]]</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">m</span><span class="o">.</span><span class="n">group</span><span class="p">(</span><span class="mi">1</span><span class="p">))</span>
-
-<span class="n">rows</span> <span class="o">=</span> <span class="p">[]</span>
-<span class="k">for</span> <span class="n">r</span> <span class="ow">in</span> <span class="n">search_runs</span><span class="p">(</span><span class="n">INV_EXP</span><span class="p">):</span>
-    <span class="n">t</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span><span class="n">r</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">tags</span><span class="p">)</span>
-    <span class="n">fm</span> <span class="o">=</span> <span class="n">t</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"fm.type"</span><span class="p">)</span>
-    <span class="k">if</span> <span class="n">fm</span> <span class="ow">not</span> <span class="ow">in</span> <span class="p">(</span><span class="n">FM_MR</span><span class="p">,</span> <span class="n">FM_SR</span><span class="p">):</span>
-        <span class="k">continue</span>
-    <span class="n">m</span> <span class="o">=</span> <span class="n">RUN_PAT</span><span class="o">.</span><span class="n">match</span><span class="p">(</span><span class="n">t</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"mlflow.runName"</span><span class="p">,</span> <span class="s2">""</span><span class="p">))</span>
-    <span class="k">if</span> <span class="ow">not</span> <span class="n">m</span><span class="p">:</span>
-        <span class="k">continue</span>
-    <span class="n">mv</span> <span class="o">=</span> <span class="n">r</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">metrics</span>
-    <span class="n">k</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">m</span><span class="o">.</span><span class="n">group</span><span class="p">(</span><span class="s2">"k"</span><span class="p">))</span> <span class="k">if</span> <span class="n">m</span><span class="o">.</span><span class="n">group</span><span class="p">(</span><span class="s2">"k"</span><span class="p">)</span> <span class="k">else</span> <span class="n">refit_kernel</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">m</span><span class="o">.</span><span class="n">group</span><span class="p">(</span><span class="s2">"refit"</span><span class="p">))</span>
-    <span class="n">rows</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">dict</span><span class="p">(</span>
-        <span class="n">fm_type</span><span class="o">=</span><span class="n">fm</span><span class="p">,</span> <span class="n">kernel</span><span class="o">=</span><span class="n">k</span><span class="p">,</span> <span class="n">seed</span><span class="o">=</span><span class="nb">int</span><span class="p">(</span><span class="n">m</span><span class="o">.</span><span class="n">group</span><span class="p">(</span><span class="s2">"seed"</span><span class="p">)),</span> <span class="n">init</span><span class="o">=</span><span class="n">m</span><span class="o">.</span><span class="n">group</span><span class="p">(</span><span class="s2">"init"</span><span class="p">),</span>
-        <span class="n">lr</span><span class="o">=</span><span class="n">m</span><span class="o">.</span><span class="n">group</span><span class="p">(</span><span class="s2">"lr"</span><span class="p">),</span> <span class="n">epochs</span><span class="o">=</span><span class="nb">int</span><span class="p">(</span><span class="n">m</span><span class="o">.</span><span class="n">group</span><span class="p">(</span><span class="s2">"ep"</span><span class="p">)),</span> <span class="n">refit8</span><span class="o">=</span><span class="n">m</span><span class="o">.</span><span class="n">group</span><span class="p">(</span><span class="s2">"refit"</span><span class="p">),</span>
-        <span class="n">mse</span><span class="o">=</span><span class="n">mv</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"inversion_mse_mean_test_set"</span><span class="p">),</span>
-        <span class="n">ssim</span><span class="o">=</span><span class="n">mv</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"inversion_ssim_mean_test_set"</span><span class="p">),</span>
-        <span class="n">ood_mse</span><span class="o">=</span><span class="n">mv</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"inversion_ood_mse_mean_test_set"</span><span class="p">),</span>
-        <span class="n">ood_ssim</span><span class="o">=</span><span class="n">mv</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"inversion_ood_ssim_mean_test_set"</span><span class="p">),</span>
-        <span class="n">status</span><span class="o">=</span><span class="n">r</span><span class="o">.</span><span class="n">info</span><span class="o">.</span><span class="n">status</span><span class="p">,</span> <span class="n">start</span><span class="o">=</span><span class="n">r</span><span class="o">.</span><span class="n">info</span><span class="o">.</span><span class="n">start_time</span><span class="p">,</span> <span class="n">run_id</span><span class="o">=</span><span class="n">r</span><span class="o">.</span><span class="n">info</span><span class="o">.</span><span class="n">run_id</span><span class="p">))</span>
-<span class="n">inv</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span><span class="n">rows</span><span class="p">)</span><span class="o">.</span><span class="n">sort_values</span><span class="p">(</span><span class="s2">"start"</span><span class="p">)</span><span class="o">.</span><span class="n">drop_duplicates</span><span class="p">(</span>
-    <span class="n">subset</span><span class="o">=</span><span class="p">[</span><span class="s2">"fm_type"</span><span class="p">,</span> <span class="s2">"seed"</span><span class="p">,</span> <span class="s2">"init"</span><span class="p">,</span> <span class="s2">"lr"</span><span class="p">,</span> <span class="s2">"epochs"</span><span class="p">,</span> <span class="s2">"refit8"</span><span class="p">],</span> <span class="n">keep</span><span class="o">=</span><span class="s2">"last"</span><span class="p">)</span>
-<span class="n">inv</span> <span class="o">=</span> <span class="n">inv</span><span class="p">[</span><span class="n">inv</span><span class="o">.</span><span class="n">status</span> <span class="o">==</span> <span class="s2">"FINISHED"</span><span class="p">]</span><span class="o">.</span><span class="n">drop</span><span class="p">(</span><span class="n">columns</span><span class="o">=</span><span class="s2">"status"</span><span class="p">)</span>
-
-<span class="c1"># ---- refit runs (both engines): AE quality + cost per kernel ----------------</span>
-<span class="c1"># SR refit names carry "&lt;n&gt;x&lt;n&gt;"; MR refit names too ("REFIT_high_5x5_...").</span>
-<span class="c1"># MSE compared: SR mse_mean_test_set (single-scale test) vs MR fm_mse_test_true</span>
-<span class="c1"># (true-version slice of the 4x stack) — same Examples, true models only.</span>
-<span class="n">refit_rows</span> <span class="o">=</span> <span class="p">[]</span>
-<span class="k">for</span> <span class="n">ename</span> <span class="ow">in</span> <span class="n">all_refit_experiments</span><span class="p">():</span>
-    <span class="n">seed</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">ename</span><span class="o">.</span><span class="n">rsplit</span><span class="p">(</span><span class="s2">"."</span><span class="p">,</span> <span class="mi">1</span><span class="p">)[</span><span class="mi">1</span><span class="p">])</span>
-    <span class="k">for</span> <span class="n">r</span> <span class="ow">in</span> <span class="n">search_runs</span><span class="p">(</span><span class="n">ename</span><span class="p">):</span>
-        <span class="n">t</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span><span class="n">r</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">tags</span><span class="p">);</span> <span class="n">fm</span> <span class="o">=</span> <span class="n">t</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"fm.type"</span><span class="p">)</span>
-        <span class="k">if</span> <span class="n">fm</span> <span class="ow">not</span> <span class="ow">in</span> <span class="p">(</span><span class="n">FM_MR</span><span class="p">,</span> <span class="n">FM_SR</span><span class="p">):</span>
-            <span class="k">continue</span>
-        <span class="n">m</span> <span class="o">=</span> <span class="n">KX_PAT</span><span class="o">.</span><span class="n">search</span><span class="p">(</span><span class="n">t</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"mlflow.runName"</span><span class="p">,</span> <span class="s2">""</span><span class="p">))</span>
-        <span class="k">if</span> <span class="ow">not</span> <span class="n">m</span><span class="p">:</span>
-            <span class="k">continue</span>
-        <span class="n">mv</span> <span class="o">=</span> <span class="n">r</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">metrics</span>
-        <span class="n">mse</span> <span class="o">=</span> <span class="n">mv</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"fm_mse_test_true"</span><span class="p">)</span> <span class="k">if</span> <span class="n">fm</span> <span class="o">==</span> <span class="n">FM_MR</span> <span class="k">else</span> <span class="n">mv</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"mse_mean_test_set"</span><span class="p">)</span>
-        <span class="k">if</span> <span class="n">mse</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-            <span class="k">continue</span>
-        <span class="n">dur</span> <span class="o">=</span> <span class="p">(</span><span class="n">r</span><span class="o">.</span><span class="n">info</span><span class="o">.</span><span class="n">end_time</span> <span class="o">-</span> <span class="n">r</span><span class="o">.</span><span class="n">info</span><span class="o">.</span><span class="n">start_time</span><span class="p">)</span> <span class="o">/</span> <span class="mf">3.6e6</span> <span class="k">if</span> <span class="n">r</span><span class="o">.</span><span class="n">info</span><span class="o">.</span><span class="n">end_time</span> <span class="k">else</span> <span class="n">np</span><span class="o">.</span><span class="n">nan</span>
-        <span class="n">refit_rows</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">dict</span><span class="p">(</span><span class="n">fm_type</span><span class="o">=</span><span class="n">fm</span><span class="p">,</span> <span class="n">kernel</span><span class="o">=</span><span class="nb">int</span><span class="p">(</span><span class="n">m</span><span class="o">.</span><span class="n">group</span><span class="p">(</span><span class="mi">1</span><span class="p">)),</span> <span class="n">seed</span><span class="o">=</span><span class="n">seed</span><span class="p">,</span>
-                               <span class="n">lr</span><span class="o">=</span><span class="nb">dict</span><span class="p">(</span><span class="n">r</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">params</span><span class="p">)</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"lr"</span><span class="p">),</span> <span class="n">mse</span><span class="o">=</span><span class="n">mse</span><span class="p">,</span>
-                               <span class="n">hours</span><span class="o">=</span><span class="n">dur</span><span class="p">,</span> <span class="n">start</span><span class="o">=</span><span class="n">r</span><span class="o">.</span><span class="n">info</span><span class="o">.</span><span class="n">start_time</span><span class="p">,</span> <span class="n">run_id</span><span class="o">=</span><span class="n">r</span><span class="o">.</span><span class="n">info</span><span class="o">.</span><span class="n">run_id</span><span class="p">))</span>
-<span class="n">refits</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span><span class="n">refit_rows</span><span class="p">)</span><span class="o">.</span><span class="n">sort_values</span><span class="p">(</span><span class="s2">"start"</span><span class="p">)</span><span class="o">.</span><span class="n">drop_duplicates</span><span class="p">(</span>
-    <span class="n">subset</span><span class="o">=</span><span class="p">[</span><span class="s2">"fm_type"</span><span class="p">,</span> <span class="s2">"kernel"</span><span class="p">,</span> <span class="s2">"seed"</span><span class="p">],</span> <span class="n">keep</span><span class="o">=</span><span class="s2">"last"</span><span class="p">)</span>
-
-<span class="nb">print</span><span class="p">(</span><span class="s2">"inversion runs loaded:"</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">inv</span><span class="p">))</span>
-<span class="nb">print</span><span class="p">(</span><span class="n">inv</span><span class="o">.</span><span class="n">groupby</span><span class="p">([</span><span class="s2">"fm_type"</span><span class="p">,</span> <span class="s2">"kernel"</span><span class="p">])</span><span class="o">.</span><span class="n">size</span><span class="p">()</span><span class="o">.</span><span class="n">rename</span><span class="p">(</span><span class="s2">"n_runs"</span><span class="p">)</span><span class="o">.</span><span class="n">to_frame</span><span class="p">()</span><span class="o">.</span><span class="n">T</span><span class="p">)</span>
-<span class="nb">print</span><span class="p">(</span><span class="s2">"refit runs loaded (dedup per engine/kernel/seed):"</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">refits</span><span class="p">))</span>
-<span class="nb">print</span><span class="p">(</span><span class="n">refits</span><span class="o">.</span><span class="n">groupby</span><span class="p">([</span><span class="s2">"fm_type"</span><span class="p">,</span> <span class="s2">"kernel"</span><span class="p">])</span><span class="o">.</span><span class="n">size</span><span class="p">()</span><span class="o">.</span><span class="n">rename</span><span class="p">(</span><span class="s2">"n"</span><span class="p">)</span><span class="o">.</span><span class="n">to_frame</span><span class="p">()</span><span class="o">.</span><span class="n">T</span><span class="p">)</span>
-
-<span class="c1"># ---- kernel-aware aggregation helpers ---------------------------------------</span>
-<span class="k">def</span> <span class="nf">pivots</span><span class="p">(</span><span class="n">df</span><span class="p">,</span> <span class="n">col</span><span class="p">,</span> <span class="n">columns</span><span class="o">=</span><span class="s2">"lr"</span><span class="p">,</span> <span class="n">epochs</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">lr</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">"""{kernel: (mean_table init×cols, std_table)} — seeds averaged per kernel."""</span>
-    <span class="n">d</span> <span class="o">=</span> <span class="n">df</span><span class="p">[</span><span class="n">df</span><span class="p">[</span><span class="n">col</span><span class="p">]</span><span class="o">.</span><span class="n">notna</span><span class="p">()]</span>
-    <span class="k">if</span> <span class="n">epochs</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="n">d</span> <span class="o">=</span> <span class="n">d</span><span class="p">[</span><span class="n">d</span><span class="o">.</span><span class="n">epochs</span> <span class="o">==</span> <span class="n">epochs</span><span class="p">]</span>
-    <span class="k">if</span> <span class="n">lr</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="n">d</span> <span class="o">=</span> <span class="n">d</span><span class="p">[</span><span class="n">d</span><span class="o">.</span><span class="n">lr</span> <span class="o">==</span> <span class="n">lr</span><span class="p">]</span>
-    <span class="n">cols</span> <span class="o">=</span> <span class="n">LRS</span> <span class="k">if</span> <span class="n">columns</span> <span class="o">==</span> <span class="s2">"lr"</span> <span class="k">else</span> <span class="n">EPS</span>
-    <span class="n">out</span> <span class="o">=</span> <span class="p">{}</span>
-    <span class="k">for</span> <span class="n">k</span><span class="p">,</span> <span class="n">g</span> <span class="ow">in</span> <span class="n">d</span><span class="o">.</span><span class="n">groupby</span><span class="p">(</span><span class="s2">"kernel"</span><span class="p">):</span>
-        <span class="n">mean</span> <span class="o">=</span> <span class="n">g</span><span class="o">.</span><span class="n">groupby</span><span class="p">([</span><span class="s2">"init"</span><span class="p">,</span> <span class="n">columns</span><span class="p">])[</span><span class="n">col</span><span class="p">]</span><span class="o">.</span><span class="n">mean</span><span class="p">()</span><span class="o">.</span><span class="n">unstack</span><span class="p">()</span>
-        <span class="n">std</span>  <span class="o">=</span> <span class="n">g</span><span class="o">.</span><span class="n">groupby</span><span class="p">([</span><span class="s2">"init"</span><span class="p">,</span> <span class="n">columns</span><span class="p">])[</span><span class="n">col</span><span class="p">]</span><span class="o">.</span><span class="n">std</span><span class="p">()</span><span class="o">.</span><span class="n">unstack</span><span class="p">()</span>
-        <span class="n">idx</span>  <span class="o">=</span> <span class="p">[</span><span class="n">i</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="n">INITS</span> <span class="k">if</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">set</span><span class="p">(</span><span class="n">mean</span><span class="o">.</span><span class="n">index</span><span class="p">)]</span>
-        <span class="n">cs</span>   <span class="o">=</span> <span class="p">[</span><span class="n">c</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">cols</span> <span class="k">if</span> <span class="n">c</span> <span class="ow">in</span> <span class="nb">set</span><span class="p">(</span><span class="n">mean</span><span class="o">.</span><span class="n">columns</span><span class="p">)]</span>
-        <span class="n">out</span><span class="p">[</span><span class="nb">int</span><span class="p">(</span><span class="n">k</span><span class="p">)]</span> <span class="o">=</span> <span class="p">(</span><span class="n">mean</span><span class="o">.</span><span class="n">reindex</span><span class="p">(</span><span class="n">index</span><span class="o">=</span><span class="n">idx</span><span class="p">,</span> <span class="n">columns</span><span class="o">=</span><span class="n">cs</span><span class="p">),</span> <span class="n">std</span><span class="o">.</span><span class="n">reindex</span><span class="p">(</span><span class="n">index</span><span class="o">=</span><span class="n">idx</span><span class="p">,</span> <span class="n">columns</span><span class="o">=</span><span class="n">cs</span><span class="p">))</span>
-    <span class="k">return</span> <span class="n">out</span>
-
-<span class="k">def</span> <span class="nf">small_multiples</span><span class="p">(</span><span class="n">pvs</span><span class="p">,</span> <span class="n">plot_fn</span><span class="p">,</span> <span class="n">ylabel</span><span class="p">,</span> <span class="n">suptitle</span><span class="p">,</span> <span class="n">logy</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">figsize_w</span><span class="o">=</span><span class="mf">4.6</span><span class="p">):</span>
-    <span class="n">ks</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">pvs</span><span class="p">)</span>
-    <span class="n">fig</span><span class="p">,</span> <span class="n">axes</span> <span class="o">=</span> <span class="n">plt</span><span class="o">.</span><span class="n">subplots</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">ks</span><span class="p">),</span> <span class="n">figsize</span><span class="o">=</span><span class="p">(</span><span class="n">figsize_w</span> <span class="o">*</span> <span class="nb">len</span><span class="p">(</span><span class="n">ks</span><span class="p">),</span> <span class="mf">3.9</span><span class="p">),</span>
-                             <span class="n">squeeze</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">sharey</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-    <span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="p">(</span><span class="n">ax</span><span class="p">,</span> <span class="n">k</span><span class="p">)</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="nb">zip</span><span class="p">(</span><span class="n">axes</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">ks</span><span class="p">)):</span>
-        <span class="n">plot_fn</span><span class="p">(</span><span class="n">ax</span><span class="p">,</span> <span class="o">*</span><span class="n">pvs</span><span class="p">[</span><span class="n">k</span><span class="p">])</span>
-        <span class="n">ax</span><span class="o">.</span><span class="n">set_title</span><span class="p">(</span><span class="s2">"kernel </span><span class="si">%d</span><span class="s2">x</span><span class="si">%d</span><span class="s2">"</span> <span class="o">%</span> <span class="p">(</span><span class="n">k</span><span class="p">,</span> <span class="n">k</span><span class="p">),</span> <span class="n">fontsize</span><span class="o">=</span><span class="mi">10</span><span class="p">)</span>
-        <span class="n">ax</span><span class="o">.</span><span class="n">grid</span><span class="p">(</span><span class="n">alpha</span><span class="o">=</span><span class="mf">.3</span><span class="p">)</span>
-        <span class="k">if</span> <span class="n">logy</span><span class="p">:</span>
-            <span class="n">ax</span><span class="o">.</span><span class="n">set_yscale</span><span class="p">(</span><span class="s2">"log"</span><span class="p">)</span>
-        <span class="k">if</span> <span class="n">i</span> <span class="o">==</span> <span class="nb">len</span><span class="p">(</span><span class="n">ks</span><span class="p">)</span> <span class="o">-</span> <span class="mi">1</span><span class="p">:</span>
-            <span class="n">ax</span><span class="o">.</span><span class="n">legend</span><span class="p">(</span><span class="n">fontsize</span><span class="o">=</span><span class="mi">7</span><span class="p">)</span>
-    <span class="n">axes</span><span class="p">[</span><span class="mi">0</span><span class="p">][</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">set_ylabel</span><span class="p">(</span><span class="n">ylabel</span><span class="p">)</span>
-    <span class="n">fig</span><span class="o">.</span><span class="n">suptitle</span><span class="p">(</span><span class="n">suptitle</span><span class="p">,</span> <span class="n">fontsize</span><span class="o">=</span><span class="mi">11</span><span class="p">)</span>
-    <span class="n">fig</span><span class="o">.</span><span class="n">tight_layout</span><span class="p">(</span><span class="n">rect</span><span class="o">=</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mf">0.93</span><span class="p">])</span>
-    <span class="n">plt</span><span class="o">.</span><span class="n">show</span><span class="p">()</span>
-</pre></div>
-</div>
-</div>
-</div>
-</div>
-<div class="jp-Cell-outputWrapper">
-<div class="jp-Collapser jp-OutputCollapser jp-Cell-outputCollapser">
-</div>
-<div class="jp-OutputArea jp-Cell-outputArea">
-<div class="jp-OutputArea-child">
-<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
-<div class="jp-RenderedText jp-OutputArea-output" data-mime-type="text/plain" tabindex="0">
-<pre>inversion runs loaded: 600
-fm_type AE_MR_A AE_SR        
-kernel        5     3   5   7
-n_runs      360    80  80  80
-refit runs loaded (dedup per engine/kernel/seed): 60
-fm_type AE_MR_A AE_SR                
-kernel       5     3   5   7   9   13
-n            10    10  10  10  10  10
-</pre>
-</div>
-</div>
-</div>
-</div>
-</div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=fa8fff24">
-<div class="jp-Cell-inputWrapper" tabindex="0">
-<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
-</div>
-<div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
-</div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="1-%C2%B7-Operating-point-sweep-%E2%80%94-learning-rate-(e1000,-seeds-averaged)">1 · Operating-point sweep — learning rate (e1000, seeds averaged)<a class="anchor-link" href="#1-%C2%B7-Operating-point-sweep-%E2%80%94-learning-rate-(e1000,-seeds-averaged)">¶</a></h2><p>In-distribution final metric <code>inversion_mse_mean_test_set</code> (Examples 1, 10, 20, true versions),
-<strong>mean ± std over refit seeds, per kernel</strong> (kernel-aware: one panel per kernel as they land).
-lr=0.1 is the best operating point for <strong>every</strong> init — the SR-proven value transfers to MR.
-lr=0.001 (the launcher default) is a trap; 0.5/1.0 degrade.</p>
-</div>
-</div>
-</div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=97ebca7a">
-<div class="jp-Cell-inputWrapper" tabindex="0">
-<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
-</div>
-<div class="jp-InputArea jp-Cell-inputArea">
-<div class="jp-InputPrompt jp-InputArea-prompt">In [3]:</div>
-<div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
-<div class="cm-editor cm-s-jupyter">
-<div class="highlight hl-ipython3"><pre><span></span><span class="n">p1</span> <span class="o">=</span> <span class="n">pivots</span><span class="p">(</span><span class="n">inv</span><span class="p">[(</span><span class="n">inv</span><span class="o">.</span><span class="n">fm_type</span> <span class="o">==</span> <span class="n">FM_MR</span><span class="p">)</span> <span class="o">&amp;</span> <span class="p">(</span><span class="n">inv</span><span class="o">.</span><span class="n">epochs</span> <span class="o">==</span> <span class="n">OP_EP</span><span class="p">)],</span> <span class="s2">"mse"</span><span class="p">)</span>
-<span class="n">pd</span><span class="o">.</span><span class="n">concat</span><span class="p">({</span><span class="n">k</span><span class="p">:</span> <span class="n">fmt_ms</span><span class="p">(</span><span class="n">m</span><span class="p">,</span> <span class="n">s</span><span class="p">)</span> <span class="k">for</span> <span class="n">k</span><span class="p">,</span> <span class="p">(</span><span class="n">m</span><span class="p">,</span> <span class="n">s</span><span class="p">)</span> <span class="ow">in</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">p1</span><span class="o">.</span><span class="n">items</span><span class="p">())},</span> <span class="n">names</span><span class="o">=</span><span class="p">[</span><span class="s2">"kernel"</span><span class="p">])</span>
-</pre></div>
-</div>
-</div>
-</div>
-</div>
-<div class="jp-Cell-outputWrapper">
-<div class="jp-Collapser jp-OutputCollapser jp-Cell-outputCollapser">
-</div>
-<div class="jp-OutputArea jp-Cell-outputArea">
-<div class="jp-OutputArea-child jp-OutputArea-executeResult">
-<div class="jp-OutputPrompt jp-OutputArea-prompt">Out[3]:</div>
-<div class="jp-RenderedHTMLCommon jp-RenderedHTML jp-OutputArea-output jp-OutputArea-executeResult" data-mime-type="text/html" tabindex="0">
-<div>
-<style scoped="">
-    .dataframe tbody tr th:only-of-type {
-        vertical-align: middle;
-    }
-
-    .dataframe tbody tr th {
-        vertical-align: top;
-    }
-
-    .dataframe thead th {
-        text-align: right;
-    }
-</style>
-<table border="1" class="dataframe">
-<thead>
-<tr style="text-align: right;">
-<th></th>
-<th>lr</th>
-<th>0.001</th>
-<th>0.01</th>
-<th>0.1</th>
-<th>0.5</th>
-<th>1.0</th>
-</tr>
-<tr>
-<th>kernel</th>
-<th>init</th>
-<th></th>
-<th></th>
-<th></th>
-<th></th>
-<th></th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<th rowspan="6" valign="top">5</th>
-<th>random</th>
-<td>0.003679 ± 0.000268</td>
-<td>0.000443 ± 0.000235</td>
-<td>0.000309 ± 0.000175</td>
-<td>0.000586 ± 0.000393</td>
-<td>0.000697 ± 0.000474</td>
-</tr>
-<tr>
-<th>randomn</th>
-<td>0.002333 ± 0.001098</td>
-<td>0.000233 ± 3.1e-05</td>
-<td>0.000191 ± 2.9e-05</td>
-<td>0.000219 ± 6.4e-05</td>
-<td>0.000387 ± 0.000113</td>
-</tr>
-<tr>
-<th>zeros</th>
-<td>0.002296 ± 0.001042</td>
-<td>0.00024 ± 2.9e-05</td>
-<td>0.000191 ± 2.8e-05</td>
-<td>0.00022 ± 2.7e-05</td>
-<td>0.000386 ± 0.000112</td>
-</tr>
-<tr>
-<th>trained</th>
-<td>0.003348 ± 0.001375</td>
-<td>0.000303 ± 2e-05</td>
-<td>0.000194 ± 2.7e-05</td>
-<td>0.000217 ± 2.1e-05</td>
-<td>0.000356 ± 8.4e-05</td>
-</tr>
-<tr>
-<th>trained_lowres</th>
-<td>0.001627 ± 0.000363</td>
-<td>0.000226 ± 2.1e-05</td>
-<td>0.000193 ± 2.6e-05</td>
-<td>0.0002 ± 2e-05</td>
-<td>0.000377 ± 0.000149</td>
-</tr>
-<tr>
-<th>trained_lowres_train</th>
-<td>0.001885 ± 0.000379</td>
-<td>0.000252 ± 2.8e-05</td>
-<td>0.000202 ± 1.4e-05</td>
-<td>0.000219 ± 2.5e-05</td>
-<td>0.000379 ± 0.000114</td>
-</tr>
-</tbody>
-</table>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=57002f88">
-<div class="jp-Cell-inputWrapper" tabindex="0">
-<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
-</div>
-<div class="jp-InputArea jp-Cell-inputArea">
-<div class="jp-InputPrompt jp-InputArea-prompt">In [4]:</div>
-<div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
-<div class="cm-editor cm-s-jupyter">
-<div class="highlight hl-ipython3"><pre><span></span><span class="k">def</span> <span class="nf">_lr_lines</span><span class="p">(</span><span class="n">ax</span><span class="p">,</span> <span class="n">mean</span><span class="p">,</span> <span class="n">std</span><span class="p">):</span>
-    <span class="n">ax</span><span class="o">.</span><span class="n">axvline</span><span class="p">(</span><span class="mf">0.1</span><span class="p">,</span> <span class="n">color</span><span class="o">=</span><span class="s2">"k"</span><span class="p">,</span> <span class="n">ls</span><span class="o">=</span><span class="s2">"--"</span><span class="p">,</span> <span class="n">lw</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">alpha</span><span class="o">=</span><span class="mf">.6</span><span class="p">)</span>
-    <span class="k">for</span> <span class="n">init</span> <span class="ow">in</span> <span class="n">INITS</span><span class="p">:</span>
-        <span class="k">if</span> <span class="n">init</span> <span class="ow">in</span> <span class="n">mean</span><span class="o">.</span><span class="n">index</span><span class="p">:</span>
-            <span class="n">ax</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="n">mean</span><span class="o">.</span><span class="n">columns</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="nb">float</span><span class="p">),</span> <span class="n">mean</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">init</span><span class="p">],</span> <span class="n">marker</span><span class="o">=</span><span class="s2">"o"</span><span class="p">,</span> <span class="n">label</span><span class="o">=</span><span class="n">init</span><span class="p">)</span>
-    <span class="n">ax</span><span class="o">.</span><span class="n">set_xscale</span><span class="p">(</span><span class="s2">"log"</span><span class="p">)</span>
-    <span class="n">ax</span><span class="o">.</span><span class="n">set_xlabel</span><span class="p">(</span><span class="s2">"latent Adam lr"</span><span class="p">)</span>
-
-<span class="n">small_multiples</span><span class="p">(</span><span class="n">p1</span><span class="p">,</span> <span class="n">_lr_lines</span><span class="p">,</span> <span class="s2">"in-dist inversion MSE (seeds avg)"</span><span class="p">,</span>
-                <span class="s2">"MR inversion — lr sweep at e</span><span class="si">%d</span><span class="s2">"</span> <span class="o">%</span> <span class="n">OP_EP</span><span class="p">)</span>
-</pre></div>
-</div>
-</div>
-</div>
-</div>
-</div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=96d18fea">
-<div class="jp-Cell-inputWrapper" tabindex="0">
-<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
-</div>
-<div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
-</div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="2-%C2%B7-Convergence-%E2%80%94-epoch-budget-at-lr=0.1">2 · Convergence — epoch budget at lr=0.1<a class="anchor-link" href="#2-%C2%B7-Convergence-%E2%80%94-epoch-budget-at-lr=0.1">¶</a></h2><p>Most of the gain is in by e500; e1000 buys the last ~3%.</p>
-</div>
-</div>
-</div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=fff6ca25">
-<div class="jp-Cell-inputWrapper" tabindex="0">
-<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
-</div>
-<div class="jp-InputArea jp-Cell-inputArea">
-<div class="jp-InputPrompt jp-InputArea-prompt">In [5]:</div>
-<div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
-<div class="cm-editor cm-s-jupyter">
-<div class="highlight hl-ipython3"><pre><span></span><span class="n">p2</span> <span class="o">=</span> <span class="n">pivots</span><span class="p">(</span><span class="n">inv</span><span class="p">[(</span><span class="n">inv</span><span class="o">.</span><span class="n">fm_type</span> <span class="o">==</span> <span class="n">FM_MR</span><span class="p">)</span> <span class="o">&amp;</span> <span class="p">(</span><span class="n">inv</span><span class="o">.</span><span class="n">lr</span> <span class="o">==</span> <span class="n">OP_LR</span><span class="p">)],</span> <span class="s2">"mse"</span><span class="p">,</span> <span class="n">columns</span><span class="o">=</span><span class="s2">"epochs"</span><span class="p">)</span>
-<span class="n">pd</span><span class="o">.</span><span class="n">concat</span><span class="p">({</span><span class="n">k</span><span class="p">:</span> <span class="n">fmt_ms</span><span class="p">(</span><span class="n">m</span><span class="p">,</span> <span class="n">s</span><span class="p">)</span> <span class="k">for</span> <span class="n">k</span><span class="p">,</span> <span class="p">(</span><span class="n">m</span><span class="p">,</span> <span class="n">s</span><span class="p">)</span> <span class="ow">in</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">p2</span><span class="o">.</span><span class="n">items</span><span class="p">())},</span> <span class="n">names</span><span class="o">=</span><span class="p">[</span><span class="s2">"kernel"</span><span class="p">])</span>
-</pre></div>
-</div>
-</div>
-</div>
-</div>
-<div class="jp-Cell-outputWrapper">
-<div class="jp-Collapser jp-OutputCollapser jp-Cell-outputCollapser">
-</div>
-<div class="jp-OutputArea jp-Cell-outputArea">
-<div class="jp-OutputArea-child jp-OutputArea-executeResult">
-<div class="jp-OutputPrompt jp-OutputArea-prompt">Out[5]:</div>
-<div class="jp-RenderedHTMLCommon jp-RenderedHTML jp-OutputArea-output jp-OutputArea-executeResult" data-mime-type="text/html" tabindex="0">
-<div>
-<style scoped="">
-    .dataframe tbody tr th:only-of-type {
-        vertical-align: middle;
-    }
-
-    .dataframe tbody tr th {
-        vertical-align: top;
-    }
-
-    .dataframe thead th {
-        text-align: right;
-    }
-</style>
-<table border="1" class="dataframe">
-<thead>
-<tr style="text-align: right;">
-<th></th>
-<th>epochs</th>
-<th>50</th>
-<th>100</th>
-<th>500</th>
-<th>1000</th>
-</tr>
-<tr>
-<th>kernel</th>
-<th>init</th>
-<th></th>
-<th></th>
-<th></th>
-<th></th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<th rowspan="6" valign="top">5</th>
-<th>random</th>
-<td>0.002541 ± 0.002639</td>
-<td>0.000873 ± 0.000547</td>
-<td>0.000355 ± 0.000236</td>
-<td>0.000309 ± 0.000175</td>
-</tr>
-<tr>
-<th>randomn</th>
-<td>0.000627 ± 8.5e-05</td>
-<td>0.000329 ± 1.8e-05</td>
-<td>0.000199 ± 2.8e-05</td>
-<td>0.000191 ± 2.9e-05</td>
-</tr>
-<tr>
-<th>zeros</th>
-<td>0.000649 ± 0.000148</td>
-<td>0.000373 ± 9.5e-05</td>
-<td>0.000199 ± 2.8e-05</td>
-<td>0.000191 ± 2.8e-05</td>
-</tr>
-<tr>
-<th>trained</th>
-<td>0.000949 ± 0.000176</td>
-<td>0.000468 ± 1.6e-05</td>
-<td>0.000205 ± 2.5e-05</td>
-<td>0.000194 ± 2.7e-05</td>
-</tr>
-<tr>
-<th>trained_lowres</th>
-<td>0.000642 ± 5e-05</td>
-<td>0.000331 ± 5.4e-05</td>
-<td>0.0002 ± 2.5e-05</td>
-<td>0.000193 ± 2.6e-05</td>
-</tr>
-<tr>
-<th>trained_lowres_train</th>
-<td>0.00064 ± 8.1e-05</td>
-<td>0.000325 ± 6.8e-05</td>
-<td>0.000213 ± 1.4e-05</td>
-<td>0.000202 ± 1.4e-05</td>
-</tr>
-</tbody>
-</table>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=bffb33c2">
-<div class="jp-Cell-inputWrapper" tabindex="0">
-<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
-</div>
-<div class="jp-InputArea jp-Cell-inputArea">
-<div class="jp-InputPrompt jp-InputArea-prompt">In [6]:</div>
-<div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
-<div class="cm-editor cm-s-jupyter">
-<div class="highlight hl-ipython3"><pre><span></span><span class="k">def</span> <span class="nf">_ep_lines</span><span class="p">(</span><span class="n">ax</span><span class="p">,</span> <span class="n">mean</span><span class="p">,</span> <span class="n">std</span><span class="p">):</span>
-    <span class="k">for</span> <span class="n">init</span> <span class="ow">in</span> <span class="n">INITS</span><span class="p">:</span>
-        <span class="k">if</span> <span class="n">init</span> <span class="ow">in</span> <span class="n">mean</span><span class="o">.</span><span class="n">index</span><span class="p">:</span>
-            <span class="n">ax</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="n">mean</span><span class="o">.</span><span class="n">columns</span><span class="p">,</span> <span class="n">mean</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">init</span><span class="p">],</span> <span class="n">marker</span><span class="o">=</span><span class="s2">"o"</span><span class="p">,</span> <span class="n">label</span><span class="o">=</span><span class="n">init</span><span class="p">)</span>
-    <span class="n">ax</span><span class="o">.</span><span class="n">set_xlabel</span><span class="p">(</span><span class="s2">"latent-optimization epochs"</span><span class="p">)</span>
-
-<span class="n">small_multiples</span><span class="p">(</span><span class="n">p2</span><span class="p">,</span> <span class="n">_ep_lines</span><span class="p">,</span> <span class="s2">"in-dist inversion MSE (seeds avg)"</span><span class="p">,</span>
-                <span class="s2">"MR inversion — epoch budget at lr=0.1"</span><span class="p">)</span>
-</pre></div>
-</div>
-</div>
-</div>
-</div>
-</div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=0ba291d9">
-<div class="jp-Cell-inputWrapper" tabindex="0">
-<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
-</div>
-<div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
-</div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="3-%C2%B7-Init-ablation-%E2%80%94-smoothness-of-the-start-vs-knowledge-of-the-target">3 · Init ablation — smoothness of the start vs knowledge of the target<a class="anchor-link" href="#3-%C2%B7-Init-ablation-%E2%80%94-smoothness-of-the-start-vs-knowledge-of-the-target">¶</a></h2><p>At the converged operating point (lr=0.1, e1000) the init barely matters: every sane init lands
-within ±5%; uniform <code>random</code> is the only pathology. No basin trapping ("cycle skipping") in the
-latent landscape; the smooth-start advantage shows up only at tight budgets (e50).</p>
-</div>
-</div>
-</div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=b2edc899">
-<div class="jp-Cell-inputWrapper" tabindex="0">
-<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
-</div>
-<div class="jp-InputArea jp-Cell-inputArea">
-<div class="jp-InputPrompt jp-InputArea-prompt">In [7]:</div>
-<div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
-<div class="cm-editor cm-s-jupyter">
-<div class="highlight hl-ipython3"><pre><span></span><span class="n">op</span> <span class="o">=</span> <span class="n">inv</span><span class="p">[(</span><span class="n">inv</span><span class="o">.</span><span class="n">fm_type</span> <span class="o">==</span> <span class="n">FM_MR</span><span class="p">)</span> <span class="o">&amp;</span> <span class="p">(</span><span class="n">inv</span><span class="o">.</span><span class="n">lr</span> <span class="o">==</span> <span class="n">OP_LR</span><span class="p">)</span> <span class="o">&amp;</span> <span class="p">(</span><span class="n">inv</span><span class="o">.</span><span class="n">epochs</span> <span class="o">==</span> <span class="n">OP_EP</span><span class="p">)]</span>
-<span class="n">t3</span> <span class="o">=</span> <span class="n">op</span><span class="o">.</span><span class="n">groupby</span><span class="p">([</span><span class="s2">"kernel"</span><span class="p">,</span> <span class="s2">"init"</span><span class="p">])[[</span><span class="s2">"mse"</span><span class="p">,</span> <span class="s2">"ssim"</span><span class="p">,</span> <span class="s2">"ood_mse"</span><span class="p">,</span> <span class="s2">"ood_ssim"</span><span class="p">]]</span><span class="o">.</span><span class="n">agg</span><span class="p">([</span><span class="s2">"mean"</span><span class="p">,</span> <span class="s2">"std"</span><span class="p">])</span>
-<span class="n">t3</span><span class="o">.</span><span class="n">columns</span> <span class="o">=</span> <span class="p">[</span><span class="s2">"</span><span class="si">%s</span><span class="s2">_</span><span class="si">%s</span><span class="s2">"</span> <span class="o">%</span> <span class="n">c</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">t3</span><span class="o">.</span><span class="n">columns</span><span class="p">]</span>
-<span class="n">t3</span><span class="o">.</span><span class="n">round</span><span class="p">(</span><span class="mi">6</span><span class="p">)</span>
-</pre></div>
-</div>
-</div>
-</div>
-</div>
-<div class="jp-Cell-outputWrapper">
-<div class="jp-Collapser jp-OutputCollapser jp-Cell-outputCollapser">
-</div>
-<div class="jp-OutputArea jp-Cell-outputArea">
-<div class="jp-OutputArea-child jp-OutputArea-executeResult">
-<div class="jp-OutputPrompt jp-OutputArea-prompt">Out[7]:</div>
-<div class="jp-RenderedHTMLCommon jp-RenderedHTML jp-OutputArea-output jp-OutputArea-executeResult" data-mime-type="text/html" tabindex="0">
-<div>
-<style scoped="">
-    .dataframe tbody tr th:only-of-type {
-        vertical-align: middle;
-    }
-
-    .dataframe tbody tr th {
-        vertical-align: top;
-    }
-
-    .dataframe thead th {
-        text-align: right;
-    }
-</style>
-<table border="1" class="dataframe">
-<thead>
-<tr style="text-align: right;">
-<th></th>
-<th></th>
-<th>mse_mean</th>
-<th>mse_std</th>
-<th>ssim_mean</th>
-<th>ssim_std</th>
-<th>ood_mse_mean</th>
-<th>ood_mse_std</th>
-<th>ood_ssim_mean</th>
-<th>ood_ssim_std</th>
-</tr>
-<tr>
-<th>kernel</th>
-<th>init</th>
-<th></th>
-<th></th>
-<th></th>
-<th></th>
-<th></th>
-<th></th>
-<th></th>
-<th></th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<th rowspan="6" valign="top">5</th>
-<th>random</th>
-<td>0.000309</td>
-<td>0.000175</td>
-<td>0.918781</td>
-<td>0.016522</td>
-<td>0.000629</td>
-<td>0.000090</td>
-<td>0.938196</td>
-<td>0.004991</td>
-</tr>
-<tr>
-<th>randomn</th>
-<td>0.000191</td>
-<td>0.000029</td>
-<td>0.929834</td>
-<td>0.001033</td>
-<td>0.000539</td>
-<td>0.000180</td>
-<td>0.943010</td>
-<td>0.003020</td>
-</tr>
-<tr>
-<th>trained</th>
-<td>0.000194</td>
-<td>0.000027</td>
-<td>0.929451</td>
-<td>0.000884</td>
-<td>0.000554</td>
-<td>0.000146</td>
-<td>0.941599</td>
-<td>0.003578</td>
-</tr>
-<tr>
-<th>trained_lowres</th>
-<td>0.000193</td>
-<td>0.000026</td>
-<td>0.930176</td>
-<td>0.001245</td>
-<td>0.000521</td>
-<td>0.000147</td>
-<td>0.945206</td>
-<td>0.002550</td>
-</tr>
-<tr>
-<th>trained_lowres_train</th>
-<td>0.000202</td>
-<td>0.000014</td>
-<td>0.928917</td>
-<td>0.001514</td>
-<td>0.000535</td>
-<td>0.000158</td>
-<td>0.943020</td>
-<td>0.003435</td>
-</tr>
-<tr>
-<th>zeros</th>
-<td>0.000191</td>
-<td>0.000028</td>
-<td>0.930389</td>
-<td>0.001044</td>
-<td>0.000544</td>
-<td>0.000187</td>
-<td>0.943257</td>
-<td>0.001869</td>
-</tr>
-</tbody>
-</table>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=d479c8b5">
-<div class="jp-Cell-inputWrapper" tabindex="0">
-<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
-</div>
-<div class="jp-InputArea jp-Cell-inputArea">
-<div class="jp-InputPrompt jp-InputArea-prompt">In [8]:</div>
-<div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
-<div class="cm-editor cm-s-jupyter">
-<div class="highlight hl-ipython3"><pre><span></span><span class="k">def</span> <span class="nf">_init_bars</span><span class="p">(</span><span class="n">ax</span><span class="p">,</span> <span class="n">k</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
-    <span class="n">g</span> <span class="o">=</span> <span class="n">t3</span><span class="o">.</span><span class="n">xs</span><span class="p">(</span><span class="n">k</span><span class="p">,</span> <span class="n">level</span><span class="o">=</span><span class="s2">"kernel"</span><span class="p">)</span><span class="o">.</span><span class="n">reindex</span><span class="p">([</span><span class="n">i</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="n">INITS</span> <span class="k">if</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">set</span><span class="p">(</span><span class="n">t3</span><span class="o">.</span><span class="n">xs</span><span class="p">(</span><span class="n">k</span><span class="p">,</span> <span class="n">level</span><span class="o">=</span><span class="s2">"kernel"</span><span class="p">)</span><span class="o">.</span><span class="n">index</span><span class="p">)])</span>
-    <span class="n">x</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">g</span><span class="p">));</span> <span class="n">w</span> <span class="o">=</span> <span class="mf">0.4</span>
-    <span class="n">ax</span><span class="o">.</span><span class="n">bar</span><span class="p">(</span><span class="n">x</span> <span class="o">-</span> <span class="n">w</span><span class="o">/</span><span class="mi">2</span><span class="p">,</span> <span class="n">g</span><span class="o">.</span><span class="n">mse_mean</span><span class="p">,</span> <span class="n">w</span><span class="p">,</span> <span class="n">label</span><span class="o">=</span><span class="s2">"in-dist ({1,10,20})"</span><span class="p">)</span>
-    <span class="n">ax</span><span class="o">.</span><span class="n">bar</span><span class="p">(</span><span class="n">x</span> <span class="o">+</span> <span class="n">w</span><span class="o">/</span><span class="mi">2</span><span class="p">,</span> <span class="n">g</span><span class="o">.</span><span class="n">ood_mse_mean</span><span class="p">,</span> <span class="n">w</span><span class="p">,</span> <span class="n">label</span><span class="o">=</span><span class="s2">"OOD (Marmousi+Sigsbee)"</span><span class="p">)</span>
-    <span class="n">ax</span><span class="o">.</span><span class="n">set_xticks</span><span class="p">(</span><span class="n">x</span><span class="p">);</span> <span class="n">ax</span><span class="o">.</span><span class="n">set_xticklabels</span><span class="p">(</span><span class="n">g</span><span class="o">.</span><span class="n">index</span><span class="p">,</span> <span class="n">rotation</span><span class="o">=</span><span class="mi">20</span><span class="p">,</span> <span class="n">ha</span><span class="o">=</span><span class="s2">"right"</span><span class="p">,</span> <span class="n">fontsize</span><span class="o">=</span><span class="mi">7</span><span class="p">)</span>
-    <span class="n">ax</span><span class="o">.</span><span class="n">set_xlabel</span><span class="p">(</span><span class="s2">"latent init"</span><span class="p">)</span>
-
-<span class="n">small_multiples</span><span class="p">({</span><span class="n">k</span><span class="p">:</span> <span class="p">(</span><span class="n">k</span><span class="p">,)</span> <span class="k">for</span> <span class="n">k</span> <span class="ow">in</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">t3</span><span class="o">.</span><span class="n">index</span><span class="o">.</span><span class="n">get_level_values</span><span class="p">(</span><span class="s2">"kernel"</span><span class="p">)</span><span class="o">.</span><span class="n">unique</span><span class="p">())},</span>
-                <span class="n">_init_bars</span><span class="p">,</span> <span class="s2">"inversion MSE (seeds avg)"</span><span class="p">,</span>
-                <span class="s2">"Init ablation at the operating point (lr=0.1, e1000)"</span><span class="p">)</span>
-</pre></div>
-</div>
-</div>
-</div>
-</div>
-</div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=d8728511">
-<div class="jp-Cell-inputWrapper" tabindex="0">
-<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
-</div>
-<div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
-</div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="4-%C2%B7-OOD-inversion-(Marmousi-/-Sigsbee)">4 · OOD inversion (Marmousi / Sigsbee)<a class="anchor-link" href="#4-%C2%B7-OOD-inversion-(Marmousi-/-Sigsbee)">¶</a></h2><p>OOD targets are inverted with the identical treatment but logged under the separate
-<code>inversion_ood</code> label — never blended into the final in-distribution aggregates.
-Smooth inits keep a small OOD edge at aggressive lrs (0.5/1.0).</p>
-</div>
-</div>
-</div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=8a07ff91">
-<div class="jp-Cell-inputWrapper" tabindex="0">
-<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
-</div>
-<div class="jp-InputArea jp-Cell-inputArea">
-<div class="jp-InputPrompt jp-InputArea-prompt">In [9]:</div>
-<div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
-<div class="cm-editor cm-s-jupyter">
-<div class="highlight hl-ipython3"><pre><span></span><span class="n">p4</span> <span class="o">=</span> <span class="n">pivots</span><span class="p">(</span><span class="n">inv</span><span class="p">[(</span><span class="n">inv</span><span class="o">.</span><span class="n">fm_type</span> <span class="o">==</span> <span class="n">FM_MR</span><span class="p">)</span> <span class="o">&amp;</span> <span class="p">(</span><span class="n">inv</span><span class="o">.</span><span class="n">epochs</span> <span class="o">==</span> <span class="n">OP_EP</span><span class="p">)],</span> <span class="s2">"ood_mse"</span><span class="p">)</span>
-<span class="n">pd</span><span class="o">.</span><span class="n">concat</span><span class="p">({</span><span class="n">k</span><span class="p">:</span> <span class="n">fmt_ms</span><span class="p">(</span><span class="n">m</span><span class="p">,</span> <span class="n">s</span><span class="p">)</span> <span class="k">for</span> <span class="n">k</span><span class="p">,</span> <span class="p">(</span><span class="n">m</span><span class="p">,</span> <span class="n">s</span><span class="p">)</span> <span class="ow">in</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">p4</span><span class="o">.</span><span class="n">items</span><span class="p">())},</span> <span class="n">names</span><span class="o">=</span><span class="p">[</span><span class="s2">"kernel"</span><span class="p">])</span>
-</pre></div>
-</div>
-</div>
-</div>
-</div>
-<div class="jp-Cell-outputWrapper">
-<div class="jp-Collapser jp-OutputCollapser jp-Cell-outputCollapser">
-</div>
-<div class="jp-OutputArea jp-Cell-outputArea">
-<div class="jp-OutputArea-child jp-OutputArea-executeResult">
-<div class="jp-OutputPrompt jp-OutputArea-prompt">Out[9]:</div>
-<div class="jp-RenderedHTMLCommon jp-RenderedHTML jp-OutputArea-output jp-OutputArea-executeResult" data-mime-type="text/html" tabindex="0">
-<div>
-<style scoped="">
-    .dataframe tbody tr th:only-of-type {
-        vertical-align: middle;
-    }
-
-    .dataframe tbody tr th {
-        vertical-align: top;
-    }
-
-    .dataframe thead th {
-        text-align: right;
-    }
-</style>
-<table border="1" class="dataframe">
-<thead>
-<tr style="text-align: right;">
-<th></th>
-<th>lr</th>
-<th>0.001</th>
-<th>0.01</th>
-<th>0.1</th>
-<th>0.5</th>
-<th>1.0</th>
-</tr>
-<tr>
-<th>kernel</th>
-<th>init</th>
-<th></th>
-<th></th>
-<th></th>
-<th></th>
-<th></th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<th rowspan="6" valign="top">5</th>
-<th>random</th>
-<td>0.012245 ± 0.002223</td>
-<td>0.001656 ± 0.000288</td>
-<td>0.000629 ± 9e-05</td>
-<td>0.001051 ± 0.000719</td>
-<td>0.001112 ± 0.000854</td>
-</tr>
-<tr>
-<th>randomn</th>
-<td>0.007099 ± 0.001237</td>
-<td>0.001181 ± 0.000184</td>
-<td>0.000539 ± 0.00018</td>
-<td>0.000491 ± 0.000186</td>
-<td>0.000523 ± 0.000136</td>
-</tr>
-<tr>
-<th>zeros</th>
-<td>0.007068 ± 0.001254</td>
-<td>0.001268 ± 8.1e-05</td>
-<td>0.000544 ± 0.000187</td>
-<td>0.000504 ± 0.000155</td>
-<td>0.00052 ± 0.000148</td>
-</tr>
-<tr>
-<th>trained</th>
-<td>0.009363 ± 0.002027</td>
-<td>0.001193 ± 0.000236</td>
-<td>0.000554 ± 0.000146</td>
-<td>0.000468 ± 0.000163</td>
-<td>0.000506 ± 0.000141</td>
-</tr>
-<tr>
-<th>trained_lowres</th>
-<td>0.005574 ± 0.001062</td>
-<td>0.00104 ± 0.000214</td>
-<td>0.000521 ± 0.000147</td>
-<td>0.000456 ± 0.000177</td>
-<td>0.000452 ± 0.000139</td>
-</tr>
-<tr>
-<th>trained_lowres_train</th>
-<td>0.007373 ± 0.001643</td>
-<td>0.001143 ± 0.000212</td>
-<td>0.000535 ± 0.000158</td>
-<td>0.000485 ± 0.000168</td>
-<td>0.000499 ± 0.000146</td>
-</tr>
-</tbody>
-</table>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=0a406454">
-<div class="jp-Cell-inputWrapper" tabindex="0">
-<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
-</div>
-<div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
-</div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="5-%C2%B7-MR-vs-SR-%E2%80%94-as-far-as-the-data-allows">5 · MR vs SR — as far as the data allows<a class="anchor-link" href="#5-%C2%B7-MR-vs-SR-%E2%80%94-as-far-as-the-data-allows">¶</a></h2><p>Comparable today: <strong>(a) refit quality</strong> — reconstruction of the TRUE test models, SR per kernel at
-its gs-winner lr vs MR 5×5; <strong>(b) inversion</strong> at the same operating point (lr=0.1, e1000).
-<strong>Not comparable (MR-only):</strong> OOD inversions and the latent-space smoothness diagnostics — SR has
-no suave ladder and predates the OOD reporting. Known confound: the engines differ in refit data
-(4× multiscale rows vs single scale) and gs-chosen lr (MR 0.01 vs SR 0.0005 for 5×5).</p>
-</div>
-</div>
-</div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=a00faa93">
-<div class="jp-Cell-inputWrapper" tabindex="0">
-<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
-</div>
-<div class="jp-InputArea jp-Cell-inputArea">
-<div class="jp-InputPrompt jp-InputArea-prompt">In [10]:</div>
-<div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
-<div class="cm-editor cm-s-jupyter">
-<div class="highlight hl-ipython3"><pre><span></span><span class="n">qual</span> <span class="o">=</span> <span class="p">[]</span>
-<span class="k">for</span> <span class="p">(</span><span class="n">fm</span><span class="p">,</span> <span class="n">k</span><span class="p">),</span> <span class="n">g</span> <span class="ow">in</span> <span class="n">refits</span><span class="o">.</span><span class="n">groupby</span><span class="p">([</span><span class="s2">"fm_type"</span><span class="p">,</span> <span class="s2">"kernel"</span><span class="p">]):</span>
-    <span class="k">if</span> <span class="n">fm</span> <span class="o">==</span> <span class="n">FM_SR</span><span class="p">:</span>
-        <span class="n">g</span> <span class="o">=</span> <span class="n">g</span><span class="p">[</span><span class="n">g</span><span class="o">.</span><span class="n">lr</span> <span class="o">==</span> <span class="n">SR_WINNER_LR</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="nb">int</span><span class="p">(</span><span class="n">k</span><span class="p">))]</span>
-        <span class="k">if</span> <span class="n">g</span><span class="o">.</span><span class="n">empty</span><span class="p">:</span>
-            <span class="k">continue</span>
-    <span class="n">qual</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">dict</span><span class="p">(</span><span class="n">engine</span><span class="o">=</span><span class="s2">"MR"</span> <span class="k">if</span> <span class="n">fm</span> <span class="o">==</span> <span class="n">FM_MR</span> <span class="k">else</span> <span class="s2">"SR"</span><span class="p">,</span> <span class="n">kernel</span><span class="o">=</span><span class="nb">int</span><span class="p">(</span><span class="n">k</span><span class="p">),</span> <span class="n">n_refits</span><span class="o">=</span><span class="nb">len</span><span class="p">(</span><span class="n">g</span><span class="p">),</span>
-                     <span class="n">mse</span><span class="o">=</span><span class="n">g</span><span class="o">.</span><span class="n">mse</span><span class="o">.</span><span class="n">mean</span><span class="p">(),</span> <span class="n">mse_std</span><span class="o">=</span><span class="n">g</span><span class="o">.</span><span class="n">mse</span><span class="o">.</span><span class="n">std</span><span class="p">(),</span> <span class="n">hours</span><span class="o">=</span><span class="n">g</span><span class="o">.</span><span class="n">hours</span><span class="o">.</span><span class="n">mean</span><span class="p">()))</span>
-<span class="n">qual</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span><span class="n">qual</span><span class="p">)</span><span class="o">.</span><span class="n">sort_values</span><span class="p">([</span><span class="s2">"engine"</span><span class="p">,</span> <span class="s2">"kernel"</span><span class="p">])</span><span class="o">.</span><span class="n">set_index</span><span class="p">([</span><span class="s2">"engine"</span><span class="p">,</span> <span class="s2">"kernel"</span><span class="p">])</span>
-<span class="n">qual</span><span class="o">.</span><span class="n">round</span><span class="p">(</span><span class="mi">6</span><span class="p">)</span>
-</pre></div>
-</div>
-</div>
-</div>
-</div>
-<div class="jp-Cell-outputWrapper">
-<div class="jp-Collapser jp-OutputCollapser jp-Cell-outputCollapser">
-</div>
-<div class="jp-OutputArea jp-Cell-outputArea">
-<div class="jp-OutputArea-child jp-OutputArea-executeResult">
-<div class="jp-OutputPrompt jp-OutputArea-prompt">Out[10]:</div>
-<div class="jp-RenderedHTMLCommon jp-RenderedHTML jp-OutputArea-output jp-OutputArea-executeResult" data-mime-type="text/html" tabindex="0">
-<div>
-<style scoped="">
-    .dataframe tbody tr th:only-of-type {
-        vertical-align: middle;
-    }
-
-    .dataframe tbody tr th {
-        vertical-align: top;
-    }
-
-    .dataframe thead th {
-        text-align: right;
-    }
-</style>
-<table border="1" class="dataframe">
-<thead>
-<tr style="text-align: right;">
-<th></th>
-<th></th>
-<th>n_refits</th>
-<th>mse</th>
-<th>mse_std</th>
-<th>hours</th>
-</tr>
-<tr>
-<th>engine</th>
-<th>kernel</th>
-<th></th>
-<th></th>
-<th></th>
-<th></th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<th>MR</th>
-<th>5</th>
-<td>10</td>
-<td>0.000369</td>
-<td>0.000014</td>
-<td>9.061665</td>
-</tr>
-<tr>
-<th rowspan="5" valign="top">SR</th>
-<th>3</th>
-<td>3</td>
-<td>0.001003</td>
-<td>0.000088</td>
-<td>1.787540</td>
-</tr>
-<tr>
-<th>5</th>
-<td>10</td>
-<td>0.001458</td>
-<td>0.000209</td>
-<td>2.730193</td>
-</tr>
-<tr>
-<th>7</th>
-<td>10</td>
-<td>0.001734</td>
-<td>0.000460</td>
-<td>3.341815</td>
-</tr>
-<tr>
-<th>9</th>
-<td>10</td>
-<td>0.001768</td>
-<td>0.000292</td>
-<td>4.577978</td>
-</tr>
-<tr>
-<th>13</th>
-<td>10</td>
-<td>0.002038</td>
-<td>0.000266</td>
-<td>7.462270</td>
-</tr>
-</tbody>
-</table>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=f4c347dd">
-<div class="jp-Cell-inputWrapper" tabindex="0">
-<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
-</div>
-<div class="jp-InputArea jp-Cell-inputArea">
-<div class="jp-InputPrompt jp-InputArea-prompt">In [11]:</div>
-<div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
-<div class="cm-editor cm-s-jupyter">
-<div class="highlight hl-ipython3"><pre><span></span><span class="n">fig</span><span class="p">,</span> <span class="n">ax</span> <span class="o">=</span> <span class="n">plt</span><span class="o">.</span><span class="n">subplots</span><span class="p">(</span><span class="n">figsize</span><span class="o">=</span><span class="p">(</span><span class="mf">7.2</span><span class="p">,</span> <span class="mf">4.0</span><span class="p">))</span>
-<span class="n">srq</span> <span class="o">=</span> <span class="n">qual</span><span class="o">.</span><span class="n">xs</span><span class="p">(</span><span class="s2">"SR"</span><span class="p">,</span> <span class="n">level</span><span class="o">=</span><span class="s2">"engine"</span><span class="p">)</span>
-<span class="n">ax</span><span class="o">.</span><span class="n">bar</span><span class="p">([</span><span class="s2">"</span><span class="si">%d</span><span class="s2">x</span><span class="si">%d</span><span class="s2">"</span> <span class="o">%</span> <span class="p">(</span><span class="nb">int</span><span class="p">(</span><span class="n">k</span><span class="p">),</span> <span class="nb">int</span><span class="p">(</span><span class="n">k</span><span class="p">))</span> <span class="k">for</span> <span class="n">k</span> <span class="ow">in</span> <span class="n">srq</span><span class="o">.</span><span class="n">index</span><span class="p">],</span> <span class="n">srq</span><span class="o">.</span><span class="n">mse</span><span class="o">.</span><span class="n">values</span><span class="p">,</span>
-       <span class="n">color</span><span class="o">=</span><span class="s2">"#999999"</span><span class="p">,</span> <span class="n">label</span><span class="o">=</span><span class="s2">"SR refits (gs-winner lr)"</span><span class="p">)</span>
-<span class="k">for</span> <span class="n">k</span><span class="p">,</span> <span class="n">row</span> <span class="ow">in</span> <span class="n">qual</span><span class="o">.</span><span class="n">xs</span><span class="p">(</span><span class="s2">"MR"</span><span class="p">,</span> <span class="n">level</span><span class="o">=</span><span class="s2">"engine"</span><span class="p">)</span><span class="o">.</span><span class="n">iterrows</span><span class="p">():</span>
-    <span class="n">ax</span><span class="o">.</span><span class="n">axhline</span><span class="p">(</span><span class="n">row</span><span class="o">.</span><span class="n">mse</span><span class="p">,</span> <span class="n">color</span><span class="o">=</span><span class="s2">"#1f77b4"</span><span class="p">,</span> <span class="n">ls</span><span class="o">=</span><span class="s2">"--"</span><span class="p">,</span> <span class="n">lw</span><span class="o">=</span><span class="mf">1.5</span><span class="p">,</span>
-               <span class="n">label</span><span class="o">=</span><span class="s2">"MR </span><span class="si">%d</span><span class="s2">x</span><span class="si">%d</span><span class="s2"> (fm_mse_test_true)"</span> <span class="o">%</span> <span class="p">(</span><span class="nb">int</span><span class="p">(</span><span class="n">k</span><span class="p">),</span> <span class="nb">int</span><span class="p">(</span><span class="n">k</span><span class="p">)))</span>
-<span class="n">ax</span><span class="o">.</span><span class="n">set_yscale</span><span class="p">(</span><span class="s2">"log"</span><span class="p">)</span>
-<span class="n">ax</span><span class="o">.</span><span class="n">set_ylabel</span><span class="p">(</span><span class="s2">"test reconstruction MSE (seeds avg)"</span><span class="p">)</span>
-<span class="n">ax</span><span class="o">.</span><span class="n">set_title</span><span class="p">(</span><span class="s2">"Refit quality per kernel — SR vs MR"</span><span class="p">)</span>
-<span class="n">ax</span><span class="o">.</span><span class="n">grid</span><span class="p">(</span><span class="n">alpha</span><span class="o">=</span><span class="mf">.3</span><span class="p">,</span> <span class="n">axis</span><span class="o">=</span><span class="s2">"y"</span><span class="p">);</span> <span class="n">ax</span><span class="o">.</span><span class="n">legend</span><span class="p">(</span><span class="n">fontsize</span><span class="o">=</span><span class="mi">8</span><span class="p">)</span>
-<span class="n">fig</span><span class="o">.</span><span class="n">tight_layout</span><span class="p">();</span> <span class="n">plt</span><span class="o">.</span><span class="n">show</span><span class="p">()</span>
-</pre></div>
-</div>
-</div>
-</div>
-</div>
-</div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=7d276231">
-<div class="jp-Cell-inputWrapper" tabindex="0">
-<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
-</div>
-<div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
-</div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h3 id="5b-%C2%B7-Inversion-at-the-operating-point-(lr=0.1,-e1000)">5b · Inversion at the operating point (lr=0.1, e1000)<a class="anchor-link" href="#5b-%C2%B7-Inversion-at-the-operating-point-(lr=0.1,-e1000)">¶</a></h3><p>SR sweep (240 runs, single-scale engines) vs the MR pilot (multiscale FM), same metric, same three
-target Examples. SR has no suave/ladder concept — its <code>trained</code> init encodes a full-resolution
-different Example, the concept MR's <code>trained_lowres_train</code> isolates in smooth form.</p>
-</div>
-</div>
-</div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=cca288bc">
-<div class="jp-Cell-inputWrapper" tabindex="0">
-<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
-</div>
-<div class="jp-InputArea jp-Cell-inputArea">
-<div class="jp-InputPrompt jp-InputArea-prompt">In [12]:</div>
-<div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
-<div class="cm-editor cm-s-jupyter">
-<div class="highlight hl-ipython3"><pre><span></span><span class="n">sr</span> <span class="o">=</span> <span class="n">inv</span><span class="p">[(</span><span class="n">inv</span><span class="o">.</span><span class="n">fm_type</span> <span class="o">==</span> <span class="n">FM_SR</span><span class="p">)</span> <span class="o">&amp;</span> <span class="p">(</span><span class="n">inv</span><span class="o">.</span><span class="n">lr</span> <span class="o">==</span> <span class="n">OP_LR</span><span class="p">)</span> <span class="o">&amp;</span> <span class="p">(</span><span class="n">inv</span><span class="o">.</span><span class="n">epochs</span> <span class="o">==</span> <span class="n">OP_EP</span><span class="p">)]</span>
-<span class="n">rows</span> <span class="o">=</span> <span class="p">[]</span>
-<span class="k">for</span> <span class="n">k</span><span class="p">,</span> <span class="n">g</span> <span class="ow">in</span> <span class="n">sr</span><span class="o">.</span><span class="n">groupby</span><span class="p">(</span><span class="s2">"kernel"</span><span class="p">):</span>
-    <span class="k">for</span> <span class="n">init</span> <span class="ow">in</span> <span class="p">[</span><span class="s2">"random"</span><span class="p">,</span> <span class="s2">"randomn"</span><span class="p">,</span> <span class="s2">"zeros"</span><span class="p">,</span> <span class="s2">"trained"</span><span class="p">]:</span>
-        <span class="n">v</span> <span class="o">=</span> <span class="n">g</span><span class="p">[</span><span class="n">g</span><span class="o">.</span><span class="n">init</span> <span class="o">==</span> <span class="n">init</span><span class="p">]</span><span class="o">.</span><span class="n">mse</span><span class="o">.</span><span class="n">mean</span><span class="p">()</span>
-        <span class="k">if</span> <span class="ow">not</span> <span class="n">np</span><span class="o">.</span><span class="n">isnan</span><span class="p">(</span><span class="n">v</span><span class="p">):</span>
-            <span class="n">rows</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">dict</span><span class="p">(</span><span class="n">engine</span><span class="o">=</span><span class="s2">"SR </span><span class="si">%d</span><span class="s2">x</span><span class="si">%d</span><span class="s2">"</span> <span class="o">%</span> <span class="p">(</span><span class="nb">int</span><span class="p">(</span><span class="n">k</span><span class="p">),</span> <span class="nb">int</span><span class="p">(</span><span class="n">k</span><span class="p">)),</span> <span class="n">init</span><span class="o">=</span><span class="n">init</span><span class="p">,</span> <span class="n">mse</span><span class="o">=</span><span class="n">v</span><span class="p">))</span>
-<span class="k">for</span> <span class="n">init</span> <span class="ow">in</span> <span class="n">INITS</span><span class="p">:</span>
-    <span class="n">v</span> <span class="o">=</span> <span class="n">op</span><span class="p">[</span><span class="n">op</span><span class="o">.</span><span class="n">init</span> <span class="o">==</span> <span class="n">init</span><span class="p">]</span><span class="o">.</span><span class="n">mse</span><span class="o">.</span><span class="n">mean</span><span class="p">()</span>
-    <span class="k">if</span> <span class="ow">not</span> <span class="n">np</span><span class="o">.</span><span class="n">isnan</span><span class="p">(</span><span class="n">v</span><span class="p">):</span>
-        <span class="n">rows</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">dict</span><span class="p">(</span><span class="n">engine</span><span class="o">=</span><span class="s2">"MR 5x5"</span><span class="p">,</span> <span class="n">init</span><span class="o">=</span><span class="n">init</span><span class="p">,</span> <span class="n">mse</span><span class="o">=</span><span class="n">v</span><span class="p">))</span>
-<span class="n">t5</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span><span class="n">rows</span><span class="p">)</span>
-<span class="n">n_sr</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">t5</span><span class="o">.</span><span class="n">engine</span><span class="o">.</span><span class="n">str</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">"SR"</span><span class="p">)</span><span class="o">.</span><span class="n">sum</span><span class="p">())</span>
-<span class="n">colors</span> <span class="o">=</span> <span class="p">[</span><span class="s2">"#999999"</span><span class="p">]</span> <span class="o">*</span> <span class="n">n_sr</span> <span class="o">+</span> <span class="p">[</span><span class="s2">"#1f77b4"</span><span class="p">]</span> <span class="o">*</span> <span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">t5</span><span class="p">)</span> <span class="o">-</span> <span class="n">n_sr</span><span class="p">)</span>
-<span class="n">fig</span><span class="p">,</span> <span class="n">ax</span> <span class="o">=</span> <span class="n">plt</span><span class="o">.</span><span class="n">subplots</span><span class="p">(</span><span class="n">figsize</span><span class="o">=</span><span class="p">(</span><span class="mf">7.2</span><span class="p">,</span> <span class="mf">4.4</span><span class="p">))</span>
-<span class="n">ax</span><span class="o">.</span><span class="n">bar</span><span class="p">(</span><span class="nb">range</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">t5</span><span class="p">)),</span> <span class="n">t5</span><span class="o">.</span><span class="n">mse</span><span class="p">,</span> <span class="n">color</span><span class="o">=</span><span class="n">colors</span><span class="p">)</span>
-<span class="n">ax</span><span class="o">.</span><span class="n">axhline</span><span class="p">(</span><span class="n">t5</span><span class="p">[</span><span class="n">t5</span><span class="o">.</span><span class="n">engine</span> <span class="o">==</span> <span class="s2">"MR 5x5"</span><span class="p">]</span><span class="o">.</span><span class="n">mse</span><span class="o">.</span><span class="n">min</span><span class="p">(),</span> <span class="n">color</span><span class="o">=</span><span class="s2">"#1f77b4"</span><span class="p">,</span> <span class="n">ls</span><span class="o">=</span><span class="s2">"--"</span><span class="p">,</span> <span class="n">lw</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
-<span class="n">ax</span><span class="o">.</span><span class="n">set_yscale</span><span class="p">(</span><span class="s2">"log"</span><span class="p">)</span>
-<span class="n">ax</span><span class="o">.</span><span class="n">set_xticks</span><span class="p">(</span><span class="nb">range</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">t5</span><span class="p">)))</span>
-<span class="n">ax</span><span class="o">.</span><span class="n">set_xticklabels</span><span class="p">([</span><span class="s2">"</span><span class="si">%s</span><span class="se">\n</span><span class="si">%s</span><span class="s2">"</span> <span class="o">%</span> <span class="p">(</span><span class="n">r</span><span class="o">.</span><span class="n">engine</span><span class="p">,</span> <span class="n">r</span><span class="o">.</span><span class="n">init</span><span class="p">)</span> <span class="k">for</span> <span class="n">r</span> <span class="ow">in</span> <span class="n">t5</span><span class="o">.</span><span class="n">itertuples</span><span class="p">()],</span>
-                   <span class="n">rotation</span><span class="o">=</span><span class="mi">60</span><span class="p">,</span> <span class="n">ha</span><span class="o">=</span><span class="s2">"right"</span><span class="p">,</span> <span class="n">fontsize</span><span class="o">=</span><span class="mf">6.5</span><span class="p">)</span>
-<span class="n">ax</span><span class="o">.</span><span class="n">set_ylabel</span><span class="p">(</span><span class="s2">"inversion MSE (lr=0.1, e1000)"</span><span class="p">)</span>
-<span class="n">ax</span><span class="o">.</span><span class="n">set_title</span><span class="p">(</span><span class="s2">"MR vs SR at the same operating point"</span><span class="p">)</span>
-<span class="n">ax</span><span class="o">.</span><span class="n">grid</span><span class="p">(</span><span class="n">alpha</span><span class="o">=</span><span class="mf">.3</span><span class="p">,</span> <span class="n">axis</span><span class="o">=</span><span class="s2">"y"</span><span class="p">);</span> <span class="n">fig</span><span class="o">.</span><span class="n">tight_layout</span><span class="p">();</span> <span class="n">plt</span><span class="o">.</span><span class="n">show</span><span class="p">()</span>
-<span class="n">t5</span><span class="o">.</span><span class="n">groupby</span><span class="p">(</span><span class="s2">"engine"</span><span class="p">)</span><span class="o">.</span><span class="n">mse</span><span class="o">.</span><span class="n">min</span><span class="p">()</span><span class="o">.</span><span class="n">round</span><span class="p">(</span><span class="mi">6</span><span class="p">)</span>
-</pre></div>
-</div>
-</div>
-</div>
-</div>
-<div class="jp-Cell-outputWrapper">
-<div class="jp-Collapser jp-OutputCollapser jp-Cell-outputCollapser">
-</div>
-<div class="jp-OutputArea jp-Cell-outputArea">
-<div class="jp-OutputArea-child jp-OutputArea-executeResult">
-<div class="jp-OutputPrompt jp-OutputArea-prompt">Out[12]:</div>
-<div class="jp-RenderedText jp-OutputArea-output jp-OutputArea-executeResult" data-mime-type="text/plain" tabindex="0">
-<pre>engine
-MR 5x5    0.000191
-SR 3x3    0.000275
-SR 5x5    0.000359
-SR 7x7    0.000337
-Name: mse, dtype: float64</pre>
-</div>
-</div>
-</div>
-</div>
-</div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=14cede67">
-<div class="jp-Cell-inputWrapper" tabindex="0">
-<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
-</div>
-<div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
-</div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="6-%C2%B7-Per-kernel-campaign-view-(auto-extends)">6 · Per-kernel campaign view (auto-extends)<a class="anchor-link" href="#6-%C2%B7-Per-kernel-campaign-view-(auto-extends)">¶</a></h2><p><strong>Kernel-trend figure</strong> — two reads per engine: <em>fixed recipe</em> (controlled kernel effect:
-MR <code>trained_lowres</code> / SR <code>trained</code>, both lr=0.1 e1000) and <em>best-per-kernel</em> (achievable optimum);
-MR's OOD traced lighter. SR grey, MR blue.
-<strong>Recommended-recipe table</strong> — per kernel: the in-dist-optimum recipe, the OOD-optimum recipe,
-and a flag when they disagree.</p>
-</div>
-</div>
-</div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=65234693">
-<div class="jp-Cell-inputWrapper" tabindex="0">
-<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
-</div>
-<div class="jp-InputArea jp-Cell-inputArea">
-<div class="jp-InputPrompt jp-InputArea-prompt">In [13]:</div>
-<div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
-<div class="cm-editor cm-s-jupyter">
-<div class="highlight hl-ipython3"><pre><span></span><span class="n">mr</span> <span class="o">=</span> <span class="n">inv</span><span class="p">[</span><span class="n">inv</span><span class="o">.</span><span class="n">fm_type</span> <span class="o">==</span> <span class="n">FM_MR</span><span class="p">]</span>
-<span class="n">gg</span> <span class="o">=</span> <span class="n">mr</span><span class="o">.</span><span class="n">groupby</span><span class="p">([</span><span class="s2">"kernel"</span><span class="p">,</span> <span class="s2">"init"</span><span class="p">,</span> <span class="s2">"lr"</span><span class="p">,</span> <span class="s2">"epochs"</span><span class="p">])</span><span class="o">.</span><span class="n">agg</span><span class="p">(</span>
-    <span class="n">mse</span><span class="o">=</span><span class="p">(</span><span class="s2">"mse"</span><span class="p">,</span> <span class="s2">"mean"</span><span class="p">),</span> <span class="n">ood</span><span class="o">=</span><span class="p">(</span><span class="s2">"ood_mse"</span><span class="p">,</span> <span class="s2">"mean"</span><span class="p">))</span><span class="o">.</span><span class="n">reset_index</span><span class="p">()</span>
-<span class="n">bestk</span> <span class="o">=</span> <span class="n">gg</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">gg</span><span class="o">.</span><span class="n">groupby</span><span class="p">(</span><span class="s2">"kernel"</span><span class="p">)</span><span class="o">.</span><span class="n">mse</span><span class="o">.</span><span class="n">idxmin</span><span class="p">()]</span><span class="o">.</span><span class="n">set_index</span><span class="p">(</span><span class="s2">"kernel"</span><span class="p">)</span>
-<span class="n">fixk</span> <span class="o">=</span> <span class="p">(</span><span class="n">mr</span><span class="p">[(</span><span class="n">mr</span><span class="o">.</span><span class="n">init</span> <span class="o">==</span> <span class="n">FIX_INIT</span><span class="p">)</span> <span class="o">&amp;</span> <span class="p">(</span><span class="n">mr</span><span class="o">.</span><span class="n">lr</span> <span class="o">==</span> <span class="n">OP_LR</span><span class="p">)</span> <span class="o">&amp;</span> <span class="p">(</span><span class="n">mr</span><span class="o">.</span><span class="n">epochs</span> <span class="o">==</span> <span class="n">OP_EP</span><span class="p">)]</span>
-        <span class="o">.</span><span class="n">groupby</span><span class="p">(</span><span class="s2">"kernel"</span><span class="p">)[[</span><span class="s2">"mse"</span><span class="p">,</span> <span class="s2">"ood_mse"</span><span class="p">]]</span><span class="o">.</span><span class="n">agg</span><span class="p">([</span><span class="s2">"mean"</span><span class="p">,</span> <span class="s2">"std"</span><span class="p">]))</span>
-<span class="n">srf</span> <span class="o">=</span> <span class="p">(</span><span class="n">inv</span><span class="p">[(</span><span class="n">inv</span><span class="o">.</span><span class="n">fm_type</span> <span class="o">==</span> <span class="n">FM_SR</span><span class="p">)</span> <span class="o">&amp;</span> <span class="p">(</span><span class="n">inv</span><span class="o">.</span><span class="n">init</span> <span class="o">==</span> <span class="s2">"trained"</span><span class="p">)</span> <span class="o">&amp;</span> <span class="p">(</span><span class="n">inv</span><span class="o">.</span><span class="n">lr</span> <span class="o">==</span> <span class="n">OP_LR</span><span class="p">)</span> <span class="o">&amp;</span> <span class="p">(</span><span class="n">inv</span><span class="o">.</span><span class="n">epochs</span> <span class="o">==</span> <span class="n">OP_EP</span><span class="p">)]</span>
-       <span class="o">.</span><span class="n">groupby</span><span class="p">(</span><span class="s2">"kernel"</span><span class="p">)</span><span class="o">.</span><span class="n">mse</span><span class="o">.</span><span class="n">mean</span><span class="p">())</span>
-<span class="n">srg</span> <span class="o">=</span> <span class="n">inv</span><span class="p">[</span><span class="n">inv</span><span class="o">.</span><span class="n">fm_type</span> <span class="o">==</span> <span class="n">FM_SR</span><span class="p">]</span><span class="o">.</span><span class="n">groupby</span><span class="p">([</span><span class="s2">"kernel"</span><span class="p">,</span> <span class="s2">"init"</span><span class="p">,</span> <span class="s2">"lr"</span><span class="p">,</span> <span class="s2">"epochs"</span><span class="p">])</span><span class="o">.</span><span class="n">mse</span><span class="o">.</span><span class="n">mean</span><span class="p">()</span><span class="o">.</span><span class="n">reset_index</span><span class="p">()</span>
-<span class="n">srb</span> <span class="o">=</span> <span class="n">srg</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">srg</span><span class="o">.</span><span class="n">groupby</span><span class="p">(</span><span class="s2">"kernel"</span><span class="p">)</span><span class="o">.</span><span class="n">mse</span><span class="o">.</span><span class="n">idxmin</span><span class="p">()]</span><span class="o">.</span><span class="n">set_index</span><span class="p">(</span><span class="s2">"kernel"</span><span class="p">)</span>
-
-<span class="n">fig</span><span class="p">,</span> <span class="n">ax</span> <span class="o">=</span> <span class="n">plt</span><span class="o">.</span><span class="n">subplots</span><span class="p">(</span><span class="n">figsize</span><span class="o">=</span><span class="p">(</span><span class="mf">7.4</span><span class="p">,</span> <span class="mf">4.4</span><span class="p">))</span>
-<span class="n">ax</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="n">srf</span><span class="o">.</span><span class="n">index</span><span class="p">,</span> <span class="n">srf</span><span class="o">.</span><span class="n">values</span><span class="p">,</span> <span class="n">marker</span><span class="o">=</span><span class="s2">"s"</span><span class="p">,</span> <span class="n">color</span><span class="o">=</span><span class="s2">"#999999"</span><span class="p">,</span>
-        <span class="n">label</span><span class="o">=</span><span class="s2">"SR — fixed recipe (trained, lr=0.1, e1000)"</span><span class="p">)</span>
-<span class="n">ax</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="n">srb</span><span class="o">.</span><span class="n">index</span><span class="p">,</span> <span class="n">srb</span><span class="o">.</span><span class="n">mse</span><span class="p">,</span> <span class="n">ls</span><span class="o">=</span><span class="s2">"--"</span><span class="p">,</span> <span class="n">marker</span><span class="o">=</span><span class="s2">"s"</span><span class="p">,</span> <span class="n">color</span><span class="o">=</span><span class="s2">"#c9c9c9"</span><span class="p">,</span> <span class="n">label</span><span class="o">=</span><span class="s2">"SR — best per kernel"</span><span class="p">)</span>
-<span class="n">ax</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="n">fixk</span><span class="o">.</span><span class="n">index</span><span class="p">,</span> <span class="n">fixk</span><span class="p">[(</span><span class="s2">"mse"</span><span class="p">,</span> <span class="s2">"mean"</span><span class="p">)],</span> <span class="n">marker</span><span class="o">=</span><span class="s2">"o"</span><span class="p">,</span> <span class="n">color</span><span class="o">=</span><span class="s2">"#1f77b4"</span><span class="p">,</span>
-        <span class="n">label</span><span class="o">=</span><span class="s2">"MR — fixed recipe (</span><span class="si">%s</span><span class="s2">, lr=0.1, e1000)"</span> <span class="o">%</span> <span class="n">FIX_INIT</span><span class="p">)</span>
-<span class="n">ax</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="n">bestk</span><span class="o">.</span><span class="n">index</span><span class="p">,</span> <span class="n">bestk</span><span class="o">.</span><span class="n">mse</span><span class="p">,</span> <span class="n">ls</span><span class="o">=</span><span class="s2">"--"</span><span class="p">,</span> <span class="n">marker</span><span class="o">=</span><span class="s2">"o"</span><span class="p">,</span> <span class="n">color</span><span class="o">=</span><span class="s2">"#1f77b4"</span><span class="p">,</span> <span class="n">alpha</span><span class="o">=</span><span class="mf">.7</span><span class="p">,</span>
-        <span class="n">label</span><span class="o">=</span><span class="s2">"MR — best per kernel"</span><span class="p">)</span>
-<span class="n">ax</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="n">fixk</span><span class="o">.</span><span class="n">index</span><span class="p">,</span> <span class="n">fixk</span><span class="p">[(</span><span class="s2">"ood_mse"</span><span class="p">,</span> <span class="s2">"mean"</span><span class="p">)],</span> <span class="n">ls</span><span class="o">=</span><span class="s2">":"</span><span class="p">,</span> <span class="n">marker</span><span class="o">=</span><span class="s2">"o"</span><span class="p">,</span> <span class="n">color</span><span class="o">=</span><span class="s2">"#1f77b4"</span><span class="p">,</span> <span class="n">alpha</span><span class="o">=</span><span class="mf">.5</span><span class="p">,</span>
-        <span class="n">label</span><span class="o">=</span><span class="s2">"MR fixed — OOD (Marmousi+Sigsbee)"</span><span class="p">)</span>
-<span class="n">allk</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">(</span><span class="nb">set</span><span class="p">(</span><span class="nb">list</span><span class="p">(</span><span class="n">srf</span><span class="o">.</span><span class="n">index</span><span class="p">)</span> <span class="o">+</span> <span class="nb">list</span><span class="p">(</span><span class="n">fixk</span><span class="o">.</span><span class="n">index</span><span class="p">)))</span>
-<span class="n">ax</span><span class="o">.</span><span class="n">set_xticks</span><span class="p">(</span><span class="n">allk</span><span class="p">);</span> <span class="n">ax</span><span class="o">.</span><span class="n">set_xticklabels</span><span class="p">([</span><span class="s2">"</span><span class="si">%d</span><span class="s2">x</span><span class="si">%d</span><span class="s2">"</span> <span class="o">%</span> <span class="p">(</span><span class="n">k</span><span class="p">,</span> <span class="n">k</span><span class="p">)</span> <span class="k">for</span> <span class="n">k</span> <span class="ow">in</span> <span class="n">allk</span><span class="p">])</span>
-<span class="n">ax</span><span class="o">.</span><span class="n">set_yscale</span><span class="p">(</span><span class="s2">"log"</span><span class="p">)</span>
-<span class="n">ax</span><span class="o">.</span><span class="n">set_xlabel</span><span class="p">(</span><span class="s2">"kernel size"</span><span class="p">);</span> <span class="n">ax</span><span class="o">.</span><span class="n">set_ylabel</span><span class="p">(</span><span class="s2">"inversion MSE (seeds avg)"</span><span class="p">)</span>
-<span class="n">ax</span><span class="o">.</span><span class="n">set_title</span><span class="p">(</span><span class="s2">"Inversion quality vs kernel size — SR vs MR"</span><span class="p">)</span>
-<span class="n">ax</span><span class="o">.</span><span class="n">grid</span><span class="p">(</span><span class="n">alpha</span><span class="o">=</span><span class="mf">.3</span><span class="p">);</span> <span class="n">ax</span><span class="o">.</span><span class="n">legend</span><span class="p">(</span><span class="n">fontsize</span><span class="o">=</span><span class="mi">7</span><span class="p">)</span>
-<span class="n">fig</span><span class="o">.</span><span class="n">tight_layout</span><span class="p">();</span> <span class="n">plt</span><span class="o">.</span><span class="n">show</span><span class="p">()</span>
-</pre></div>
-</div>
-</div>
-</div>
-</div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=82ed110d">
-<div class="jp-Cell-inputWrapper" tabindex="0">
-<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
-</div>
-<div class="jp-InputArea jp-Cell-inputArea">
-<div class="jp-InputPrompt jp-InputArea-prompt">In [14]:</div>
-<div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
-<div class="cm-editor cm-s-jupyter">
-<div class="highlight hl-ipython3"><pre><span></span><span class="n">camp</span> <span class="o">=</span> <span class="p">[]</span>
-<span class="k">for</span> <span class="n">k</span><span class="p">,</span> <span class="n">g</span> <span class="ow">in</span> <span class="n">mr</span><span class="o">.</span><span class="n">groupby</span><span class="p">(</span><span class="s2">"kernel"</span><span class="p">):</span>
-    <span class="n">gg</span> <span class="o">=</span> <span class="n">g</span><span class="o">.</span><span class="n">groupby</span><span class="p">([</span><span class="s2">"init"</span><span class="p">,</span> <span class="s2">"lr"</span><span class="p">,</span> <span class="s2">"epochs"</span><span class="p">])</span><span class="o">.</span><span class="n">agg</span><span class="p">(</span>
-        <span class="n">mse</span><span class="o">=</span><span class="p">(</span><span class="s2">"mse"</span><span class="p">,</span> <span class="s2">"mean"</span><span class="p">),</span> <span class="n">mse_std</span><span class="o">=</span><span class="p">(</span><span class="s2">"mse"</span><span class="p">,</span> <span class="s2">"std"</span><span class="p">),</span> <span class="n">ssim</span><span class="o">=</span><span class="p">(</span><span class="s2">"ssim"</span><span class="p">,</span> <span class="s2">"mean"</span><span class="p">))</span><span class="o">.</span><span class="n">reset_index</span><span class="p">()</span>
-    <span class="n">b</span> <span class="o">=</span> <span class="n">gg</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">gg</span><span class="o">.</span><span class="n">mse</span><span class="o">.</span><span class="n">idxmin</span><span class="p">()]</span>
-    <span class="n">camp</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">dict</span><span class="p">(</span><span class="n">kernel</span><span class="o">=</span><span class="nb">int</span><span class="p">(</span><span class="n">k</span><span class="p">),</span> <span class="n">n_runs</span><span class="o">=</span><span class="nb">len</span><span class="p">(</span><span class="n">g</span><span class="p">),</span>
-                     <span class="n">best_mse</span><span class="o">=</span><span class="s2">"</span><span class="si">%.6f</span><span class="s2"> ± </span><span class="si">%.6f</span><span class="s2">"</span> <span class="o">%</span> <span class="p">(</span><span class="n">b</span><span class="o">.</span><span class="n">mse</span><span class="p">,</span> <span class="mi">0</span> <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">isnan</span><span class="p">(</span><span class="n">b</span><span class="o">.</span><span class="n">mse_std</span><span class="p">)</span> <span class="k">else</span> <span class="n">b</span><span class="o">.</span><span class="n">mse_std</span><span class="p">),</span>
-                     <span class="n">best_ssim</span><span class="o">=</span><span class="nb">round</span><span class="p">(</span><span class="n">b</span><span class="o">.</span><span class="n">ssim</span><span class="p">,</span> <span class="mi">4</span><span class="p">),</span>
-                     <span class="n">best_init</span><span class="o">=</span><span class="n">b</span><span class="o">.</span><span class="n">init</span><span class="p">,</span> <span class="n">best_lr</span><span class="o">=</span><span class="n">b</span><span class="o">.</span><span class="n">lr</span><span class="p">,</span> <span class="n">best_ep</span><span class="o">=</span><span class="nb">int</span><span class="p">(</span><span class="n">b</span><span class="o">.</span><span class="n">epochs</span><span class="p">)))</span>
-<span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span><span class="n">camp</span><span class="p">)</span><span class="o">.</span><span class="n">set_index</span><span class="p">(</span><span class="s2">"kernel"</span><span class="p">)</span>
-</pre></div>
-</div>
-</div>
-</div>
-</div>
-<div class="jp-Cell-outputWrapper">
-<div class="jp-Collapser jp-OutputCollapser jp-Cell-outputCollapser">
-</div>
-<div class="jp-OutputArea jp-Cell-outputArea">
-<div class="jp-OutputArea-child jp-OutputArea-executeResult">
-<div class="jp-OutputPrompt jp-OutputArea-prompt">Out[14]:</div>
-<div class="jp-RenderedHTMLCommon jp-RenderedHTML jp-OutputArea-output jp-OutputArea-executeResult" data-mime-type="text/html" tabindex="0">
-<div>
-<style scoped="">
-    .dataframe tbody tr th:only-of-type {
-        vertical-align: middle;
-    }
-
-    .dataframe tbody tr th {
-        vertical-align: top;
-    }
-
-    .dataframe thead th {
-        text-align: right;
-    }
-</style>
-<table border="1" class="dataframe">
-<thead>
-<tr style="text-align: right;">
-<th></th>
-<th>n_runs</th>
-<th>best_mse</th>
-<th>best_ssim</th>
-<th>best_init</th>
-<th>best_lr</th>
-<th>best_ep</th>
-</tr>
-<tr>
-<th>kernel</th>
-<th></th>
-<th></th>
-<th></th>
-<th></th>
-<th></th>
-<th></th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<th>5</th>
-<td>360</td>
-<td>0.000191 ± 0.000029</td>
-<td>0.9298</td>
-<td>randomn</td>
-<td>0.1</td>
-<td>1000</td>
-</tr>
-</tbody>
-</table>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=fd45dfc9">
-<div class="jp-Cell-inputWrapper" tabindex="0">
-<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
-</div>
-<div class="jp-InputArea jp-Cell-inputArea">
-<div class="jp-InputPrompt jp-InputArea-prompt">In [15]:</div>
-<div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
-<div class="cm-editor cm-s-jupyter">
-<div class="highlight hl-ipython3"><pre><span></span><span class="n">rec</span> <span class="o">=</span> <span class="p">[]</span>
-<span class="k">for</span> <span class="n">k</span><span class="p">,</span> <span class="n">g</span> <span class="ow">in</span> <span class="n">mr</span><span class="o">.</span><span class="n">groupby</span><span class="p">(</span><span class="s2">"kernel"</span><span class="p">):</span>
-    <span class="n">gg</span> <span class="o">=</span> <span class="n">g</span><span class="o">.</span><span class="n">groupby</span><span class="p">([</span><span class="s2">"init"</span><span class="p">,</span> <span class="s2">"lr"</span><span class="p">,</span> <span class="s2">"epochs"</span><span class="p">])</span><span class="o">.</span><span class="n">agg</span><span class="p">(</span>
-        <span class="n">mse</span><span class="o">=</span><span class="p">(</span><span class="s2">"mse"</span><span class="p">,</span> <span class="s2">"mean"</span><span class="p">),</span> <span class="n">mse_std</span><span class="o">=</span><span class="p">(</span><span class="s2">"mse"</span><span class="p">,</span> <span class="s2">"std"</span><span class="p">),</span>
-        <span class="n">ood</span><span class="o">=</span><span class="p">(</span><span class="s2">"ood_mse"</span><span class="p">,</span> <span class="s2">"mean"</span><span class="p">),</span> <span class="n">ood_std</span><span class="o">=</span><span class="p">(</span><span class="s2">"ood_mse"</span><span class="p">,</span> <span class="s2">"std"</span><span class="p">))</span><span class="o">.</span><span class="n">reset_index</span><span class="p">()</span>
-    <span class="n">b</span> <span class="o">=</span> <span class="n">gg</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">gg</span><span class="o">.</span><span class="n">mse</span><span class="o">.</span><span class="n">idxmin</span><span class="p">()]</span>
-    <span class="n">o</span> <span class="o">=</span> <span class="n">gg</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">gg</span><span class="o">.</span><span class="n">ood</span><span class="o">.</span><span class="n">idxmin</span><span class="p">()]</span>
-    <span class="n">same</span> <span class="o">=</span> <span class="p">(</span><span class="n">b</span><span class="o">.</span><span class="n">init</span><span class="p">,</span> <span class="n">b</span><span class="o">.</span><span class="n">lr</span><span class="p">,</span> <span class="n">b</span><span class="o">.</span><span class="n">epochs</span><span class="p">)</span> <span class="o">==</span> <span class="p">(</span><span class="n">o</span><span class="o">.</span><span class="n">init</span><span class="p">,</span> <span class="n">o</span><span class="o">.</span><span class="n">lr</span><span class="p">,</span> <span class="n">o</span><span class="o">.</span><span class="n">epochs</span><span class="p">)</span>
-    <span class="n">rec</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">dict</span><span class="p">(</span><span class="n">kernel</span><span class="o">=</span><span class="s2">"</span><span class="si">%d</span><span class="s2">x</span><span class="si">%d</span><span class="s2">"</span> <span class="o">%</span> <span class="p">(</span><span class="nb">int</span><span class="p">(</span><span class="n">k</span><span class="p">),</span> <span class="nb">int</span><span class="p">(</span><span class="n">k</span><span class="p">)),</span>
-                    <span class="n">in_dist_recipe</span><span class="o">=</span><span class="s2">"</span><span class="si">%s</span><span class="s2"> @ lr=</span><span class="si">%s</span><span class="s2">, e</span><span class="si">%d</span><span class="s2">"</span> <span class="o">%</span> <span class="p">(</span><span class="n">b</span><span class="o">.</span><span class="n">init</span><span class="p">,</span> <span class="n">b</span><span class="o">.</span><span class="n">lr</span><span class="p">,</span> <span class="nb">int</span><span class="p">(</span><span class="n">b</span><span class="o">.</span><span class="n">epochs</span><span class="p">)),</span>
-                    <span class="n">in_dist_mse</span><span class="o">=</span><span class="s2">"</span><span class="si">%.6f</span><span class="s2"> ± </span><span class="si">%.6f</span><span class="s2">"</span> <span class="o">%</span> <span class="p">(</span><span class="n">b</span><span class="o">.</span><span class="n">mse</span><span class="p">,</span> <span class="mi">0</span> <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">isnan</span><span class="p">(</span><span class="n">b</span><span class="o">.</span><span class="n">mse_std</span><span class="p">)</span> <span class="k">else</span> <span class="n">b</span><span class="o">.</span><span class="n">mse_std</span><span class="p">),</span>
-                    <span class="n">ood_recipe</span><span class="o">=</span><span class="s2">"</span><span class="si">%s</span><span class="s2"> @ lr=</span><span class="si">%s</span><span class="s2">, e</span><span class="si">%d</span><span class="s2">"</span> <span class="o">%</span> <span class="p">(</span><span class="n">o</span><span class="o">.</span><span class="n">init</span><span class="p">,</span> <span class="n">o</span><span class="o">.</span><span class="n">lr</span><span class="p">,</span> <span class="nb">int</span><span class="p">(</span><span class="n">o</span><span class="o">.</span><span class="n">epochs</span><span class="p">)),</span>
-                    <span class="n">ood_mse</span><span class="o">=</span><span class="s2">"</span><span class="si">%.6f</span><span class="s2"> ± </span><span class="si">%.6f</span><span class="s2">"</span> <span class="o">%</span> <span class="p">(</span><span class="n">o</span><span class="o">.</span><span class="n">ood</span><span class="p">,</span> <span class="mi">0</span> <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">isnan</span><span class="p">(</span><span class="n">o</span><span class="o">.</span><span class="n">ood_std</span><span class="p">)</span> <span class="k">else</span> <span class="n">o</span><span class="o">.</span><span class="n">ood_std</span><span class="p">),</span>
-                    <span class="n">agree</span><span class="o">=</span><span class="s2">"yes"</span> <span class="k">if</span> <span class="n">same</span> <span class="k">else</span> <span class="s2">"NO — OOD optimum differs"</span><span class="p">))</span>
-<span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span><span class="n">rec</span><span class="p">)</span><span class="o">.</span><span class="n">set_index</span><span class="p">(</span><span class="s2">"kernel"</span><span class="p">)</span>
-</pre></div>
-</div>
-</div>
-</div>
-</div>
-<div class="jp-Cell-outputWrapper">
-<div class="jp-Collapser jp-OutputCollapser jp-Cell-outputCollapser">
-</div>
-<div class="jp-OutputArea jp-Cell-outputArea">
-<div class="jp-OutputArea-child jp-OutputArea-executeResult">
-<div class="jp-OutputPrompt jp-OutputArea-prompt">Out[15]:</div>
-<div class="jp-RenderedHTMLCommon jp-RenderedHTML jp-OutputArea-output jp-OutputArea-executeResult" data-mime-type="text/html" tabindex="0">
-<div>
-<style scoped="">
-    .dataframe tbody tr th:only-of-type {
-        vertical-align: middle;
-    }
-
-    .dataframe tbody tr th {
-        vertical-align: top;
-    }
-
-    .dataframe thead th {
-        text-align: right;
-    }
-</style>
-<table border="1" class="dataframe">
-<thead>
-<tr style="text-align: right;">
-<th></th>
-<th>in_dist_recipe</th>
-<th>in_dist_mse</th>
-<th>ood_recipe</th>
-<th>ood_mse</th>
-<th>agree</th>
-</tr>
-<tr>
-<th>kernel</th>
-<th></th>
-<th></th>
-<th></th>
-<th></th>
-<th></th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<th>5x5</th>
-<td>randomn @ lr=0.1, e1000</td>
-<td>0.000191 ± 0.000029</td>
-<td>trained_lowres @ lr=1.0, e1000</td>
-<td>0.000452 ± 0.000139</td>
-<td>NO — OOD optimum differs</td>
-</tr>
-</tbody>
-</table>
-</div>
-</div>
-</div>
-</div>
-</div>
-</div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=94a85b9c">
-<div class="jp-Cell-inputWrapper" tabindex="0">
-<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
-</div>
-<div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
-</div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="7-%C2%B7-Final-eval-campaign-(all-example-protocol)-%E2%80%94-encdec.highres.inversion.final.eval">7 · Final-eval campaign (all-example protocol) — <code>encdec.highres.inversion.final.eval</code><a class="anchor-link" href="#7-%C2%B7-Final-eval-campaign-(all-example-protocol)-%E2%80%94-encdec.highres.inversion.final.eval">¶</a></h2><p>The rerun fleet: <strong>SR-k3 10 seeds × 6 inits × 3 lrs + MR-k5 10 seeds × 6 inits × 3 lrs = 360 runs</strong>,
-e1000, <code>TARGETS=all</code> — every metric below is the <strong>all-example metric over ~99 held-out test
-examples</strong> (the pilot sections above used only Examples {1, 10, 20}). OOD (Marmousi/Sigsbee)
-stays under the separate <code>inversion_ood</code> label. Exactly one run per config cell — canary
-duplicates and crash orphans removed.</p>
-</div>
-</div>
-</div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=4f232015">
-<div class="jp-Cell-inputWrapper" tabindex="0">
-<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
-</div>
-<div class="jp-InputArea jp-Cell-inputArea">
-<div class="jp-InputPrompt jp-InputArea-prompt">In [16]:</div>
-<div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
-<div class="cm-editor cm-s-jupyter">
-<div class="highlight hl-ipython3"><pre><span></span><span class="n">fe_rows</span> <span class="o">=</span> <span class="p">[]</span>
+<span class="n">fe_rows</span> <span class="o">=</span> <span class="p">[]</span>
 <span class="k">for</span> <span class="n">r</span> <span class="ow">in</span> <span class="n">search_runs</span><span class="p">(</span><span class="n">FE_EXP</span><span class="p">):</span>
     <span class="n">t</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span><span class="n">r</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">tags</span><span class="p">)</span>
     <span class="n">fm</span> <span class="o">=</span> <span class="n">t</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"fm.type"</span><span class="p">)</span>
@@ -8806,14 +7613,25 @@ duplicates and crash orphans removed.</p>
         <span class="k">continue</span>
     <span class="n">mv</span> <span class="o">=</span> <span class="n">r</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">metrics</span>
     <span class="k">if</span> <span class="n">mv</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"inversion_mse_mean_test_set"</span><span class="p">)</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="k">continue</span>
+        <span class="k">continue</span>          <span class="c1"># complete runs only (orphans were already deleted)</span>
     <span class="n">fe_rows</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">dict</span><span class="p">(</span>
-        <span class="n">fm_type</span><span class="o">=</span><span class="n">fm</span><span class="p">,</span> <span class="n">kernel</span><span class="o">=</span><span class="nb">int</span><span class="p">(</span><span class="n">m</span><span class="o">.</span><span class="n">group</span><span class="p">(</span><span class="s2">"k"</span><span class="p">)),</span> <span class="n">seed</span><span class="o">=</span><span class="nb">int</span><span class="p">(</span><span class="n">m</span><span class="o">.</span><span class="n">group</span><span class="p">(</span><span class="s2">"seed"</span><span class="p">)),</span> <span class="n">init</span><span class="o">=</span><span class="n">m</span><span class="o">.</span><span class="n">group</span><span class="p">(</span><span class="s2">"init"</span><span class="p">),</span>
-        <span class="n">lr</span><span class="o">=</span><span class="n">m</span><span class="o">.</span><span class="n">group</span><span class="p">(</span><span class="s2">"lr"</span><span class="p">),</span> <span class="n">run_id</span><span class="o">=</span><span class="n">r</span><span class="o">.</span><span class="n">info</span><span class="o">.</span><span class="n">run_id</span><span class="p">,</span>
+        <span class="n">fm_type</span><span class="o">=</span><span class="n">fm</span><span class="p">,</span> <span class="n">kernel</span><span class="o">=</span><span class="nb">int</span><span class="p">(</span><span class="n">m</span><span class="o">.</span><span class="n">group</span><span class="p">(</span><span class="s2">"k"</span><span class="p">)),</span> <span class="n">seed</span><span class="o">=</span><span class="nb">int</span><span class="p">(</span><span class="n">m</span><span class="o">.</span><span class="n">group</span><span class="p">(</span><span class="s2">"seed"</span><span class="p">)),</span>
+        <span class="n">init</span><span class="o">=</span><span class="n">m</span><span class="o">.</span><span class="n">group</span><span class="p">(</span><span class="s2">"init"</span><span class="p">),</span> <span class="n">lr</span><span class="o">=</span><span class="n">m</span><span class="o">.</span><span class="n">group</span><span class="p">(</span><span class="s2">"lr"</span><span class="p">),</span> <span class="n">run_id</span><span class="o">=</span><span class="n">r</span><span class="o">.</span><span class="n">info</span><span class="o">.</span><span class="n">run_id</span><span class="p">,</span>
         <span class="n">mse</span><span class="o">=</span><span class="n">mv</span><span class="p">[</span><span class="s2">"inversion_mse_mean_test_set"</span><span class="p">],</span> <span class="n">ssim</span><span class="o">=</span><span class="n">mv</span><span class="p">[</span><span class="s2">"inversion_ssim_mean_test_set"</span><span class="p">],</span>
         <span class="n">ood_mse</span><span class="o">=</span><span class="n">mv</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"inversion_ood_mse_mean_test_set"</span><span class="p">),</span>
         <span class="n">ood_ssim</span><span class="o">=</span><span class="n">mv</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"inversion_ood_ssim_mean_test_set"</span><span class="p">)))</span>
 <span class="n">fe</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span><span class="n">fe_rows</span><span class="p">)</span>
+<span class="k">assert</span> <span class="n">fe</span><span class="o">.</span><span class="n">duplicated</span><span class="p">(</span><span class="n">subset</span><span class="o">=</span><span class="p">[</span><span class="s2">"fm_type"</span><span class="p">,</span> <span class="s2">"kernel"</span><span class="p">,</span> <span class="s2">"seed"</span><span class="p">,</span> <span class="s2">"init"</span><span class="p">,</span> <span class="s2">"lr"</span><span class="p">])</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span> <span class="o">==</span> <span class="mi">0</span><span class="p">,</span> \
+    <span class="s2">"duplicate config cells found - cleanup incomplete"</span>
+
+<span class="c1"># ---- helpers -----------------------------------------------------------------</span>
+<span class="k">def</span> <span class="nf">recipe_ci</span><span class="p">(</span><span class="n">g</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""seed-level mean SSIM + t-based 95% CI for one (fm, kernel) slice."""</span>
+    <span class="n">per_seed</span> <span class="o">=</span> <span class="n">g</span><span class="o">.</span><span class="n">groupby</span><span class="p">(</span><span class="s2">"seed"</span><span class="p">)</span><span class="o">.</span><span class="n">ssim</span><span class="o">.</span><span class="n">mean</span><span class="p">()</span>
+    <span class="n">tcrit</span> <span class="o">=</span> <span class="n">stats</span><span class="o">.</span><span class="n">t</span><span class="o">.</span><span class="n">ppf</span><span class="p">(</span><span class="mf">0.975</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">per_seed</span><span class="p">)</span> <span class="o">-</span> <span class="mi">1</span><span class="p">)</span>
+    <span class="n">m_</span><span class="p">,</span> <span class="n">se</span> <span class="o">=</span> <span class="n">per_seed</span><span class="o">.</span><span class="n">mean</span><span class="p">(),</span> <span class="n">per_seed</span><span class="o">.</span><span class="n">std</span><span class="p">()</span> <span class="o">/</span> <span class="n">np</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">per_seed</span><span class="p">))</span>
+    <span class="k">return</span> <span class="n">m_</span><span class="p">,</span> <span class="n">se</span> <span class="o">*</span> <span class="n">tcrit</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">per_seed</span><span class="p">)</span>
+
 <span class="nb">print</span><span class="p">(</span><span class="s2">"final-eval runs:"</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">fe</span><span class="p">))</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">fe</span><span class="o">.</span><span class="n">groupby</span><span class="p">([</span><span class="s2">"fm_type"</span><span class="p">,</span> <span class="s2">"kernel"</span><span class="p">])</span><span class="o">.</span><span class="n">size</span><span class="p">()</span><span class="o">.</span><span class="n">rename</span><span class="p">(</span><span class="s2">"n"</span><span class="p">)</span><span class="o">.</span><span class="n">to_frame</span><span class="p">()</span><span class="o">.</span><span class="n">T</span><span class="p">)</span>
 </pre></div>
@@ -8837,12 +7655,25 @@ n           180   180
 </div>
 </div>
 </div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=390b9b7a">
+</div>
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=6a91ed0f">
+<div class="jp-Cell-inputWrapper" tabindex="0">
+<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
+</div>
+<div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
+</div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
+<h2 id="1-%C2%B7-Engine-comparison-%E2%80%94-all-example-metric-(99-test-examples,-true-versions)">1 · Engine comparison — all-example metric (99 test examples, true versions)<a class="anchor-link" href="#1-%C2%B7-Engine-comparison-%E2%80%94-all-example-metric-(99-test-examples,-true-versions)">¶</a></h2><p>Every run: e1000, <code>TARGETS=all</code>, one run per config cell (10 seeds × 6 inits × 3 lrs per engine).
+<code>inversion_mse/ssim_mean_test_set</code> here cover the <strong>entire held-out test set</strong> — the
+<code>_test_set</code> suffix is a historical naming carry-over. Tier columns are run-mean fractions.</p>
+</div>
+</div>
+</div>
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=1071099f">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
 <div class="jp-InputArea jp-Cell-inputArea">
-<div class="jp-InputPrompt jp-InputArea-prompt">In [17]:</div>
+<div class="jp-InputPrompt jp-InputArea-prompt">In [3]:</div>
 <div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="cm-editor cm-s-jupyter">
 <div class="highlight hl-ipython3"><pre><span></span><span class="n">rows</span> <span class="o">=</span> <span class="p">[]</span>
@@ -8865,7 +7696,7 @@ n           180   180
 </div>
 <div class="jp-OutputArea jp-Cell-outputArea">
 <div class="jp-OutputArea-child jp-OutputArea-executeResult">
-<div class="jp-OutputPrompt jp-OutputArea-prompt">Out[17]:</div>
+<div class="jp-OutputPrompt jp-OutputArea-prompt">Out[3]:</div>
 <div class="jp-RenderedHTMLCommon jp-RenderedHTML jp-OutputArea-output jp-OutputArea-executeResult" data-mime-type="text/html" tabindex="0">
 <div>
 <style scoped="">
@@ -8932,31 +7763,151 @@ n           180   180
 </div>
 </div>
 </div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=d006135f">
+</div>
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=10c1c964">
+<div class="jp-Cell-inputWrapper" tabindex="0">
+<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
+</div>
+<div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
+</div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
+<h2 id="2-%C2%B7-Recipe-space-%E2%80%94-init-%C3%97-lr-(seeds-averaged,-mean-SSIM)">2 · Recipe space — init × lr (seeds averaged, mean SSIM)<a class="anchor-link" href="#2-%C2%B7-Recipe-space-%E2%80%94-init-%C3%97-lr-(seeds-averaged,-mean-SSIM)">¶</a></h2><p>The init barely matters at e1000: top recipes span &lt; 0.003 SSIM per engine. <code>trained_lowres</code>
+is the recommended init (best or tied-best everywhere and it is the multiscale-native choice).</p>
+</div>
+</div>
+</div>
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=1b3215e1">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
 <div class="jp-InputArea jp-Cell-inputArea">
-<div class="jp-InputPrompt jp-InputArea-prompt">In [18]:</div>
+<div class="jp-InputPrompt jp-InputArea-prompt">In [4]:</div>
 <div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="cm-editor cm-s-jupyter">
-<div class="highlight hl-ipython3"><pre><span></span><span class="kn">from</span> <span class="nn">scipy</span> <span class="kn">import</span> <span class="n">stats</span>
-<span class="n">best</span> <span class="o">=</span> <span class="p">[]</span>
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">piv</span> <span class="o">=</span> <span class="n">fe</span><span class="o">.</span><span class="n">groupby</span><span class="p">([</span><span class="s2">"fm_type"</span><span class="p">,</span> <span class="s2">"kernel"</span><span class="p">,</span> <span class="s2">"init"</span><span class="p">,</span> <span class="s2">"lr"</span><span class="p">])</span><span class="o">.</span><span class="n">ssim</span><span class="o">.</span><span class="n">agg</span><span class="p">([</span><span class="s2">"mean"</span><span class="p">,</span> <span class="s2">"std"</span><span class="p">])</span><span class="o">.</span><span class="n">reset_index</span><span class="p">()</span>
+<span class="n">tables</span> <span class="o">=</span> <span class="p">{}</span>
+<span class="k">for</span> <span class="p">(</span><span class="n">fm</span><span class="p">,</span> <span class="n">k</span><span class="p">),</span> <span class="n">g</span> <span class="ow">in</span> <span class="n">piv</span><span class="o">.</span><span class="n">groupby</span><span class="p">([</span><span class="s2">"fm_type"</span><span class="p">,</span> <span class="s2">"kernel"</span><span class="p">]):</span>
+    <span class="n">m</span> <span class="o">=</span> <span class="n">g</span><span class="o">.</span><span class="n">pivot</span><span class="p">(</span><span class="n">index</span><span class="o">=</span><span class="s2">"init"</span><span class="p">,</span> <span class="n">columns</span><span class="o">=</span><span class="s2">"lr"</span><span class="p">,</span> <span class="n">values</span><span class="o">=</span><span class="s2">"mean"</span><span class="p">)</span><span class="o">.</span><span class="n">reindex</span><span class="p">(</span><span class="n">index</span><span class="o">=</span><span class="n">INITS</span><span class="p">,</span> <span class="n">columns</span><span class="o">=</span><span class="n">LRS</span><span class="p">)</span>
+    <span class="n">s</span> <span class="o">=</span> <span class="n">g</span><span class="o">.</span><span class="n">pivot</span><span class="p">(</span><span class="n">index</span><span class="o">=</span><span class="s2">"init"</span><span class="p">,</span> <span class="n">columns</span><span class="o">=</span><span class="s2">"lr"</span><span class="p">,</span> <span class="n">values</span><span class="o">=</span><span class="s2">"std"</span><span class="p">)</span><span class="o">.</span><span class="n">reindex</span><span class="p">(</span><span class="n">index</span><span class="o">=</span><span class="n">INITS</span><span class="p">,</span> <span class="n">columns</span><span class="o">=</span><span class="n">LRS</span><span class="p">)</span>
+    <span class="n">tables</span><span class="p">[(</span><span class="s2">"MR"</span> <span class="k">if</span> <span class="n">fm</span> <span class="o">==</span> <span class="n">FM_MR</span> <span class="k">else</span> <span class="s2">"SR"</span><span class="p">,</span> <span class="n">k</span><span class="p">)]</span> <span class="o">=</span> <span class="n">fmt_ms</span><span class="p">(</span><span class="n">m</span><span class="p">,</span> <span class="n">s</span><span class="p">,</span> <span class="n">nd</span><span class="o">=</span><span class="mi">4</span><span class="p">)</span>
+<span class="n">tables</span><span class="p">[(</span><span class="s2">"MR"</span><span class="p">,</span> <span class="mi">5</span><span class="p">)]</span>
+</pre></div>
+</div>
+</div>
+</div>
+</div>
+<div class="jp-Cell-outputWrapper">
+<div class="jp-Collapser jp-OutputCollapser jp-Cell-outputCollapser">
+</div>
+<div class="jp-OutputArea jp-Cell-outputArea">
+<div class="jp-OutputArea-child jp-OutputArea-executeResult">
+<div class="jp-OutputPrompt jp-OutputArea-prompt">Out[4]:</div>
+<div class="jp-RenderedHTMLCommon jp-RenderedHTML jp-OutputArea-output jp-OutputArea-executeResult" data-mime-type="text/html" tabindex="0">
+<div>
+<style scoped="">
+    .dataframe tbody tr th:only-of-type {
+        vertical-align: middle;
+    }
+
+    .dataframe tbody tr th {
+        vertical-align: top;
+    }
+
+    .dataframe thead th {
+        text-align: right;
+    }
+</style>
+<table border="1" class="dataframe">
+<thead>
+<tr style="text-align: right;">
+<th>lr</th>
+<th>0.05</th>
+<th>0.1</th>
+<th>0.5</th>
+</tr>
+<tr>
+<th>init</th>
+<th></th>
+<th></th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<th>random</th>
+<td>0.9178 ± 0.0187</td>
+<td>0.9138 ± 0.0254</td>
+<td>0.8866 ± 0.0388</td>
+</tr>
+<tr>
+<th>randomn</th>
+<td>0.9271 ± 0.0025</td>
+<td>0.928 ± 0.0025</td>
+<td>0.9167 ± 0.0098</td>
+</tr>
+<tr>
+<th>zeros</th>
+<td>0.9271 ± 0.0028</td>
+<td>0.928 ± 0.0029</td>
+<td>0.9098 ± 0.0134</td>
+</tr>
+<tr>
+<th>trained</th>
+<td>0.9258 ± 0.0035</td>
+<td>0.9262 ± 0.0038</td>
+<td>0.9156 ± 0.0103</td>
+</tr>
+<tr>
+<th>trained_lowres</th>
+<td>0.928 ± 0.0025</td>
+<td>0.9285 ± 0.0028</td>
+<td>0.9188 ± 0.0096</td>
+</tr>
+<tr>
+<th>trained_lowres_train</th>
+<td>0.9262 ± 0.0037</td>
+<td>0.9266 ± 0.0039</td>
+<td>0.9148 ± 0.0119</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=80fec9f1">
+<div class="jp-Cell-inputWrapper" tabindex="0">
+<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
+</div>
+<div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
+</div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
+<h2 id="3-%C2%B7-Best-recipe-per-engine-+-recommended-recipe-95%25-CI-(t,-10-seeds)">3 · Best recipe per engine + recommended-recipe 95% CI (t, 10 seeds)<a class="anchor-link" href="#3-%C2%B7-Best-recipe-per-engine-+-recommended-recipe-95%25-CI-(t,-10-seeds)">¶</a></h2><p>CI over seed-level means (each seed's mean over its ~99 examples), t-distribution, df=9.</p>
+</div>
+</div>
+</div>
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=79c189ff">
+<div class="jp-Cell-inputWrapper" tabindex="0">
+<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
+</div>
+<div class="jp-InputArea jp-Cell-inputArea">
+<div class="jp-InputPrompt jp-InputArea-prompt">In [5]:</div>
+<div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
+<div class="cm-editor cm-s-jupyter">
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">best</span> <span class="o">=</span> <span class="p">[]</span>
 <span class="k">for</span> <span class="p">(</span><span class="n">fm</span><span class="p">,</span> <span class="n">k</span><span class="p">),</span> <span class="n">g</span> <span class="ow">in</span> <span class="n">fe</span><span class="o">.</span><span class="n">groupby</span><span class="p">([</span><span class="s2">"fm_type"</span><span class="p">,</span> <span class="s2">"kernel"</span><span class="p">]):</span>
     <span class="n">eng</span> <span class="o">=</span> <span class="s2">"MR"</span> <span class="k">if</span> <span class="n">fm</span> <span class="o">==</span> <span class="n">FM_MR</span> <span class="k">else</span> <span class="s2">"SR"</span>
     <span class="n">agg</span> <span class="o">=</span> <span class="n">g</span><span class="o">.</span><span class="n">groupby</span><span class="p">([</span><span class="s2">"init"</span><span class="p">,</span> <span class="s2">"lr"</span><span class="p">])</span><span class="o">.</span><span class="n">ssim</span><span class="o">.</span><span class="n">agg</span><span class="p">([</span><span class="s2">"mean"</span><span class="p">,</span> <span class="s2">"std"</span><span class="p">])</span><span class="o">.</span><span class="n">reset_index</span><span class="p">()</span>
     <span class="n">b</span> <span class="o">=</span> <span class="n">agg</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">agg</span><span class="p">[</span><span class="s2">"mean"</span><span class="p">]</span><span class="o">.</span><span class="n">idxmax</span><span class="p">()]</span>
-    <span class="n">rec</span> <span class="o">=</span> <span class="n">g</span><span class="p">[(</span><span class="n">g</span><span class="o">.</span><span class="n">init</span> <span class="o">==</span> <span class="s2">"trained_lowres"</span><span class="p">)</span> <span class="o">&amp;</span> <span class="p">(</span><span class="n">g</span><span class="o">.</span><span class="n">lr</span> <span class="o">==</span> <span class="s2">"0.1"</span><span class="p">)]</span>
-    <span class="n">per_seed</span> <span class="o">=</span> <span class="n">rec</span><span class="o">.</span><span class="n">groupby</span><span class="p">(</span><span class="s2">"seed"</span><span class="p">)</span><span class="o">.</span><span class="n">ssim</span><span class="o">.</span><span class="n">mean</span><span class="p">()</span>
-    <span class="n">tcrit</span> <span class="o">=</span> <span class="n">stats</span><span class="o">.</span><span class="n">t</span><span class="o">.</span><span class="n">ppf</span><span class="p">(</span><span class="mf">0.975</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">per_seed</span><span class="p">)</span> <span class="o">-</span> <span class="mi">1</span><span class="p">)</span>
-    <span class="n">m_</span><span class="p">,</span> <span class="n">se</span> <span class="o">=</span> <span class="n">per_seed</span><span class="o">.</span><span class="n">mean</span><span class="p">(),</span> <span class="n">per_seed</span><span class="o">.</span><span class="n">std</span><span class="p">()</span> <span class="o">/</span> <span class="n">np</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">per_seed</span><span class="p">))</span>
+    <span class="n">rec</span> <span class="o">=</span> <span class="n">g</span><span class="p">[(</span><span class="n">g</span><span class="o">.</span><span class="n">init</span> <span class="o">==</span> <span class="n">OP_INIT</span><span class="p">)</span> <span class="o">&amp;</span> <span class="p">(</span><span class="n">g</span><span class="o">.</span><span class="n">lr</span> <span class="o">==</span> <span class="n">OP_LR</span><span class="p">)]</span>
+    <span class="n">m_</span><span class="p">,</span> <span class="n">tcrit_se</span><span class="p">,</span> <span class="n">n</span> <span class="o">=</span> <span class="n">recipe_ci</span><span class="p">(</span><span class="n">rec</span><span class="p">)</span>
     <span class="n">best</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">dict</span><span class="p">(</span>
         <span class="n">engine</span><span class="o">=</span><span class="n">eng</span><span class="p">,</span> <span class="n">kernel</span><span class="o">=</span><span class="s2">"</span><span class="si">%d</span><span class="s2">x</span><span class="si">%d</span><span class="s2">"</span> <span class="o">%</span> <span class="p">(</span><span class="n">k</span><span class="p">,</span> <span class="n">k</span><span class="p">),</span>
         <span class="n">best_recipe</span><span class="o">=</span><span class="s2">"</span><span class="si">%s</span><span class="s2"> @ lr=</span><span class="si">%s</span><span class="s2">"</span> <span class="o">%</span> <span class="p">(</span><span class="n">b</span><span class="o">.</span><span class="n">init</span><span class="p">,</span> <span class="n">b</span><span class="o">.</span><span class="n">lr</span><span class="p">),</span>
         <span class="n">best_ssim</span><span class="o">=</span><span class="s2">"</span><span class="si">%.4f</span><span class="s2"> ± </span><span class="si">%.4f</span><span class="s2">"</span> <span class="o">%</span> <span class="p">(</span><span class="n">b</span><span class="p">[</span><span class="s2">"mean"</span><span class="p">],</span> <span class="mi">0</span> <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">isnan</span><span class="p">(</span><span class="n">b</span><span class="p">[</span><span class="s2">"std"</span><span class="p">])</span> <span class="k">else</span> <span class="n">b</span><span class="p">[</span><span class="s2">"std"</span><span class="p">]),</span>
-        <span class="n">rec_recipe</span><span class="o">=</span><span class="s2">"trained_lowres @ lr=0.1"</span><span class="p">,</span>
-        <span class="n">rec_ssim</span><span class="o">=</span><span class="s2">"</span><span class="si">%.4f</span><span class="s2">"</span> <span class="o">%</span> <span class="n">m_</span><span class="p">,</span> <span class="n">rec_ci95</span><span class="o">=</span><span class="s2">"[</span><span class="si">%.4f</span><span class="s2">, </span><span class="si">%.4f</span><span class="s2">]"</span> <span class="o">%</span> <span class="p">(</span><span class="n">m_</span> <span class="o">-</span> <span class="n">tcrit</span> <span class="o">*</span> <span class="n">se</span><span class="p">,</span> <span class="n">m_</span> <span class="o">+</span> <span class="n">tcrit</span> <span class="o">*</span> <span class="n">se</span><span class="p">),</span>
-        <span class="n">rec_ood_ssim</span><span class="o">=</span><span class="s2">"</span><span class="si">%.4f</span><span class="s2">"</span> <span class="o">%</span> <span class="n">rec</span><span class="o">.</span><span class="n">ood_ssim</span><span class="o">.</span><span class="n">mean</span><span class="p">()))</span>
+        <span class="n">rec_ssim</span><span class="o">=</span><span class="s2">"</span><span class="si">%.4f</span><span class="s2">"</span> <span class="o">%</span> <span class="n">m_</span><span class="p">,</span> <span class="n">rec_ci95</span><span class="o">=</span><span class="s2">"[</span><span class="si">%.4f</span><span class="s2">, </span><span class="si">%.4f</span><span class="s2">]"</span> <span class="o">%</span> <span class="p">(</span><span class="n">m_</span> <span class="o">-</span> <span class="n">tcrit_se</span><span class="p">,</span> <span class="n">m_</span> <span class="o">+</span> <span class="n">tcrit_se</span><span class="p">),</span>
+        <span class="n">rec_n_seeds</span><span class="o">=</span><span class="n">n</span><span class="p">,</span> <span class="n">rec_ood_ssim</span><span class="o">=</span><span class="s2">"</span><span class="si">%.4f</span><span class="s2">"</span> <span class="o">%</span> <span class="n">rec</span><span class="o">.</span><span class="n">ood_ssim</span><span class="o">.</span><span class="n">mean</span><span class="p">(),</span>
+        <span class="n">rec_ood_mse</span><span class="o">=</span><span class="s2">"</span><span class="si">%.6f</span><span class="s2">"</span> <span class="o">%</span> <span class="n">rec</span><span class="o">.</span><span class="n">ood_mse</span><span class="o">.</span><span class="n">mean</span><span class="p">()))</span>
 <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span><span class="n">best</span><span class="p">)</span><span class="o">.</span><span class="n">set_index</span><span class="p">([</span><span class="s2">"engine"</span><span class="p">,</span> <span class="s2">"kernel"</span><span class="p">])</span>
 </pre></div>
 </div>
@@ -8968,7 +7919,7 @@ n           180   180
 </div>
 <div class="jp-OutputArea jp-Cell-outputArea">
 <div class="jp-OutputArea-child jp-OutputArea-executeResult">
-<div class="jp-OutputPrompt jp-OutputArea-prompt">Out[18]:</div>
+<div class="jp-OutputPrompt jp-OutputArea-prompt">Out[5]:</div>
 <div class="jp-RenderedHTMLCommon jp-RenderedHTML jp-OutputArea-output jp-OutputArea-executeResult" data-mime-type="text/html" tabindex="0">
 <div>
 <style scoped="">
@@ -8991,14 +7942,16 @@ n           180   180
 <th></th>
 <th>best_recipe</th>
 <th>best_ssim</th>
-<th>rec_recipe</th>
 <th>rec_ssim</th>
 <th>rec_ci95</th>
+<th>rec_n_seeds</th>
 <th>rec_ood_ssim</th>
+<th>rec_ood_mse</th>
 </tr>
 <tr>
 <th>engine</th>
 <th>kernel</th>
+<th></th>
 <th></th>
 <th></th>
 <th></th>
@@ -9013,20 +7966,22 @@ n           180   180
 <th>5x5</th>
 <td>trained_lowres @ lr=0.1</td>
 <td>0.9285 ± 0.0028</td>
-<td>trained_lowres @ lr=0.1</td>
 <td>0.9285</td>
 <td>[0.9265, 0.9305]</td>
+<td>10</td>
 <td>0.9444</td>
+<td>0.000596</td>
 </tr>
 <tr>
 <th>SR</th>
 <th>3x3</th>
 <td>trained_lowres @ lr=0.05</td>
 <td>0.9133 ± 0.0055</td>
-<td>trained_lowres @ lr=0.1</td>
 <td>0.9114</td>
 <td>[0.9063, 0.9166]</td>
+<td>10</td>
 <td>0.9440</td>
+<td>0.000843</td>
 </tr>
 </tbody>
 </table>
@@ -9035,101 +7990,57 @@ n           180   180
 </div>
 </div>
 </div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=701ce59a">
+</div>
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=97cff8d4">
+<div class="jp-Cell-inputWrapper" tabindex="0">
+<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
+</div>
+<div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
+</div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
+<h2 id="4-%C2%B7-Per-example-SSIM-distributions-vs-the-reference-lines-(0.7-/-0.8-/-0.9-/-0.95)">4 · Per-example SSIM distributions vs the reference lines (0.7 / 0.8 / 0.9 / 0.95)<a class="anchor-link" href="#4-%C2%B7-Per-example-SSIM-distributions-vs-the-reference-lines-(0.7-/-0.8-/-0.9-/-0.95)">¶</a></h2><p>Recommended recipe (<code>trained_lowres</code> @ lr=0.1): 10 seeds × ~99 examples per engine, pooled.
+The lines encode "when and whether" quality tiers are achieved; the tier fractions are printed
+in each panel title.</p>
+</div>
+</div>
+</div>
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=6f147615">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
 <div class="jp-InputArea jp-Cell-inputArea">
-<div class="jp-InputPrompt jp-InputArea-prompt">In [19]:</div>
+<div class="jp-InputPrompt jp-InputArea-prompt">In [6]:</div>
 <div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="cm-editor cm-s-jupyter">
-<div class="highlight hl-ipython3"><pre><span></span><span class="c1"># per-example SSIM distributions — recommended recipe, 10 seeds x ~99 examples per engine</span>
-<span class="n">fig</span><span class="p">,</span> <span class="n">axes</span> <span class="o">=</span> <span class="n">plt</span><span class="o">.</span><span class="n">subplots</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="n">figsize</span><span class="o">=</span><span class="p">(</span><span class="mf">11.5</span><span class="p">,</span> <span class="mf">4.3</span><span class="p">))</span>
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">fig</span><span class="p">,</span> <span class="n">axes</span> <span class="o">=</span> <span class="n">plt</span><span class="o">.</span><span class="n">subplots</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="n">figsize</span><span class="o">=</span><span class="p">(</span><span class="mf">11.5</span><span class="p">,</span> <span class="mf">4.3</span><span class="p">))</span>
+<span class="n">tier_rows</span> <span class="o">=</span> <span class="p">[]</span>
 <span class="k">for</span> <span class="n">ax</span><span class="p">,</span> <span class="p">(</span><span class="n">fm</span><span class="p">,</span> <span class="n">label</span><span class="p">,</span> <span class="n">color</span><span class="p">)</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">axes</span><span class="p">,</span> <span class="p">[(</span><span class="n">FM_SR</span><span class="p">,</span> <span class="s2">"SR 3x3"</span><span class="p">,</span> <span class="s2">"#999999"</span><span class="p">),</span>
                                           <span class="p">(</span><span class="n">FM_MR</span><span class="p">,</span> <span class="s2">"MR 5x5"</span><span class="p">,</span> <span class="s2">"#1f77b4"</span><span class="p">)]):</span>
-    <span class="n">g</span> <span class="o">=</span> <span class="n">fe</span><span class="p">[(</span><span class="n">fe</span><span class="o">.</span><span class="n">fm_type</span> <span class="o">==</span> <span class="n">fm</span><span class="p">)</span> <span class="o">&amp;</span> <span class="p">(</span><span class="n">fe</span><span class="o">.</span><span class="n">init</span> <span class="o">==</span> <span class="s2">"trained_lowres"</span><span class="p">)</span> <span class="o">&amp;</span> <span class="p">(</span><span class="n">fe</span><span class="o">.</span><span class="n">lr</span> <span class="o">==</span> <span class="s2">"0.1"</span><span class="p">)]</span>
+    <span class="n">g</span> <span class="o">=</span> <span class="n">fe</span><span class="p">[(</span><span class="n">fe</span><span class="o">.</span><span class="n">fm_type</span> <span class="o">==</span> <span class="n">fm</span><span class="p">)</span> <span class="o">&amp;</span> <span class="p">(</span><span class="n">fe</span><span class="o">.</span><span class="n">init</span> <span class="o">==</span> <span class="n">OP_INIT</span><span class="p">)</span> <span class="o">&amp;</span> <span class="p">(</span><span class="n">fe</span><span class="o">.</span><span class="n">lr</span> <span class="o">==</span> <span class="n">OP_LR</span><span class="p">)]</span>
     <span class="n">vals</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">concatenate</span><span class="p">([</span>
         <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="n">mm</span><span class="o">.</span><span class="n">value</span> <span class="k">for</span> <span class="n">mm</span> <span class="ow">in</span> <span class="n">client</span><span class="o">.</span><span class="n">get_metric_history</span><span class="p">(</span><span class="n">rid</span><span class="p">,</span> <span class="s2">"inversion_ssim_values"</span><span class="p">)])</span>
         <span class="k">for</span> <span class="n">rid</span> <span class="ow">in</span> <span class="n">g</span><span class="o">.</span><span class="n">run_id</span><span class="p">])</span>
     <span class="n">ax</span><span class="o">.</span><span class="n">hist</span><span class="p">(</span><span class="n">vals</span><span class="p">,</span> <span class="n">bins</span><span class="o">=</span><span class="mi">40</span><span class="p">,</span> <span class="n">color</span><span class="o">=</span><span class="n">color</span><span class="p">,</span> <span class="n">alpha</span><span class="o">=</span><span class="mf">.8</span><span class="p">)</span>
-    <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="p">(</span><span class="mf">0.7</span><span class="p">,</span> <span class="mf">0.8</span><span class="p">,</span> <span class="mf">0.9</span><span class="p">,</span> <span class="mf">0.95</span><span class="p">):</span>
+    <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">SSIM_LINES</span><span class="p">:</span>
         <span class="n">ax</span><span class="o">.</span><span class="n">axvline</span><span class="p">(</span><span class="n">t</span><span class="p">,</span> <span class="n">color</span><span class="o">=</span><span class="s2">"k"</span><span class="p">,</span> <span class="n">ls</span><span class="o">=</span><span class="s2">"--"</span><span class="p">,</span> <span class="n">lw</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
-    <span class="n">tiers</span> <span class="o">=</span> <span class="s2">"   "</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="s2">"&gt;= </span><span class="si">%.2f</span><span class="s2">: </span><span class="si">%.0f%%</span><span class="s2">"</span> <span class="o">%</span> <span class="p">(</span><span class="n">t</span><span class="p">,</span> <span class="mi">100</span> <span class="o">*</span> <span class="p">(</span><span class="n">vals</span> <span class="o">&gt;=</span> <span class="n">t</span><span class="p">)</span><span class="o">.</span><span class="n">mean</span><span class="p">())</span>
-                       <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="p">(</span><span class="mf">0.7</span><span class="p">,</span> <span class="mf">0.8</span><span class="p">,</span> <span class="mf">0.9</span><span class="p">,</span> <span class="mf">0.95</span><span class="p">))</span>
-    <span class="n">ax</span><span class="o">.</span><span class="n">set_title</span><span class="p">(</span><span class="s2">"</span><span class="si">%s</span><span class="s2"> — trained_lowres @ lr=0.1, e1000</span><span class="se">\n</span><span class="si">%d</span><span class="s2"> example SSIMs (10 seeds x ~99): </span><span class="si">%s</span><span class="s2">"</span>
-                 <span class="o">%</span> <span class="p">(</span><span class="n">label</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">vals</span><span class="p">),</span> <span class="n">tiers</span><span class="p">),</span> <span class="n">fontsize</span><span class="o">=</span><span class="mi">9</span><span class="p">)</span>
+    <span class="n">ax</span><span class="o">.</span><span class="n">set_title</span><span class="p">(</span><span class="s2">"</span><span class="si">%s</span><span class="s2"> — </span><span class="si">%s</span><span class="s2"> @ lr=</span><span class="si">%s</span><span class="s2">, e1000</span><span class="se">\n</span><span class="si">%d</span><span class="s2"> example SSIMs (10 seeds x ~99)"</span>
+                 <span class="o">%</span> <span class="p">(</span><span class="n">label</span><span class="p">,</span> <span class="n">OP_INIT</span><span class="p">,</span> <span class="n">OP_LR</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">vals</span><span class="p">)),</span> <span class="n">fontsize</span><span class="o">=</span><span class="mi">9</span><span class="p">)</span>
     <span class="n">ax</span><span class="o">.</span><span class="n">set_xlabel</span><span class="p">(</span><span class="s2">"per-example SSIM"</span><span class="p">);</span> <span class="n">ax</span><span class="o">.</span><span class="n">grid</span><span class="p">(</span><span class="n">alpha</span><span class="o">=</span><span class="mf">.3</span><span class="p">)</span>
+    <span class="n">tier_rows</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">dict</span><span class="p">(</span><span class="n">engine</span><span class="o">=</span><span class="n">label</span><span class="p">,</span> <span class="n">n_examples</span><span class="o">=</span><span class="nb">len</span><span class="p">(</span><span class="n">vals</span><span class="p">),</span>
+                          <span class="o">**</span><span class="p">{(</span><span class="s2">"ge_</span><span class="si">%.2f</span><span class="s2">"</span> <span class="o">%</span> <span class="n">t</span><span class="p">):</span> <span class="s2">"</span><span class="si">%.1f%%</span><span class="s2">"</span> <span class="o">%</span> <span class="p">(</span><span class="mi">100</span> <span class="o">*</span> <span class="p">(</span><span class="n">vals</span> <span class="o">&gt;=</span> <span class="n">t</span><span class="p">)</span><span class="o">.</span><span class="n">mean</span><span class="p">())</span>
+                             <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">SSIM_LINES</span><span class="p">}))</span>
 <span class="n">axes</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">set_ylabel</span><span class="p">(</span><span class="s2">"# examples"</span><span class="p">)</span>
 <span class="n">fig</span><span class="o">.</span><span class="n">tight_layout</span><span class="p">();</span> <span class="n">plt</span><span class="o">.</span><span class="n">show</span><span class="p">()</span>
+<span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span><span class="n">tier_rows</span><span class="p">)</span><span class="o">.</span><span class="n">set_index</span><span class="p">(</span><span class="s2">"engine"</span><span class="p">)</span>
 </pre></div>
 </div>
 </div>
 </div>
 </div>
+<div class="jp-Cell-outputWrapper">
+<div class="jp-Collapser jp-OutputCollapser jp-Cell-outputCollapser">
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=34bffb5a">
-<div class="jp-Cell-inputWrapper" tabindex="0">
-<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
-</div>
-<div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
-</div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="Caveats-&amp;-reading-notes">Caveats &amp; reading notes<a class="anchor-link" href="#Caveats-&amp;-reading-notes">¶</a></h2><ul>
-<li><strong>Scope &amp; lifecycle</strong>: inversions only (refit data appears solely as the §5a baseline).
-This notebook is the campaign <em>monitor</em> — refreshed after each kernel's inversion grid —
-and becomes the frozen campaign report (with a written Conclusions section) when all kernels land.
-gs/inference summaries (e.g., the latent-space smoothness study) are separate future artifacts.</li>
-<li><strong>Final metrics</strong> (<code>inversion_mse_*_test_set</code>) cover only the three inverted in-distribution
-Examples {1, 10, 20} (true versions) — the <code>_test_set</code> suffix is a historical naming carry-over.
-<strong>Superseded by §7</strong>: the final-eval metric covers ~99 held-out test examples per run; §7 runs
-are e1000 only, lr grid {0.05, 0.1, 0.5}, exactly one run per config cell (canary twins and
-crash orphans deleted).</li>
-<li><strong>OOD</strong> (<code>inversion_ood_*</code>) = Marmousi + Sigsbee true versions, separate label, never in the
-final aggregates. For the OOD models SSIM ranks differently than MSE (Sigsbee's salt concentrates
-large errors at few pixels; Marmousi spreads small errors over fine texture).</li>
-<li><strong>Refit comparison (§5a)</strong>: SR <code>mse_mean_test_set</code> (single-scale test) vs MR <code>fm_mse_test_true</code>
-(true-version slice of the 4× stack) — same Examples, true models only. SR refits include
-duplicate launches; deduplicated to the latest per (kernel, seed).</li>
-<li>Seeds averaged (pilot: 7 / 79 / 571; MR 5×5 gs winner lr=0.01 vs SR per-kernel winners — engine
-comparison, not a controlled refit ablation). When the campaign's 10 seeds land, per-seed dots
-are added under the averaged lines.</li>
-<li>Trend-figure reads: <em>fixed recipe</em> isolates the kernel effect under one recipe; <em>best per
-kernel</em> reports the achievable optimum — they answer different questions and are plotted together.</li>
-<li>Inversions at lr=0.1: converged by e500; e50/e100 at lr=0.1 are mid-flight values, not operating points.</li>
-<li>Source: MLflow <code>encdec.highres.inversion</code> (+ refit experiments for §5a), tags <code>fm.type</code> ∈
-{AE_MR_A, AE_SR}; kernels resolved from run names (<code>&lt;n&gt;x&lt;n&gt;</code>, MR labels <code>_k&lt;n&gt;_</code>).</li>
-</ul>
-</div>
-</div>
-</div>
-</div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=339463af">
-<div class="jp-Cell-inputWrapper" tabindex="0">
-<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
-</div>
-<div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
-</div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="Conclusions-(frozen)">Conclusions (frozen)<a class="anchor-link" href="#Conclusions-(frozen)">¶</a></h2><ol>
-<li><strong>MR 5×5 is the stronger inversion engine.</strong> Over the full 180-run grids at e1000:
-SSIM 0.9204 ± 0.0161 vs SR-k3 0.8889 ± 0.0434 (MSE 0.000339 vs 0.000746). At the recommended
-recipe the seed-level gap is ~0.017 SSIM with non-overlapping distributions: MR reaches
-SSIM ≥ 0.90 on 92% of configs, SR on 62%.</li>
-<li><strong>Latent init barely matters at converged budgets.</strong> The top-5 (init, lr) recipes per engine
-span &lt; 0.003 SSIM; the "smooth-start" advantage from the pilot does not survive to e1000.
-No latent cycle-skipping is observed for either engine. LR=0.1 and 0.05 are equivalent;
-the pilot's catastrophic lr=0.001 regime is excluded here by design.</li>
-<li><strong>No OOD cliff.</strong> OOD SSIM (~0.94 for both engines at the recommended recipe) <em>exceeds</em> the
-in-distribution mean — Marmousi/Sigsbee are not harder for the latent inversion, consistent
-with the pilot reading that Sigsbee's salt concentrates MSE at few pixels while SSIM stays high.</li>
-<li><strong>Recommendation for the campaign</strong>: MR 5×5, <code>trained_lowres</code> init, lr=0.1, e1000 —
-SSIM 0.9285 (95% CI 0.9265–0.9305, 10 seeds), OOD SSIM ~0.944.</li>
-<li><strong>SSIM 0.95 is out of reach for the current recipe space</strong> (0% of runs in both engines);
-pushing the ≥0.9 tier into ~100% for SR is the remaining gap — kernel size (7×7/9×9/13×13
-MR grids) is the next lever, not the latent init.</li>
-</ol>
-</div>
-</div>
-</div>
-</div>
-</main>
-</body>
-</html>
+<div class="jp-OutputArea jp-Cell-outputArea">
+<div class="jp-OutputArea-child">
+<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
+<div class="jp-RenderedImage jp-OutputArea-output" tabindex="0">
+<img alt="No description has been provided for this image" class="" src="data:image/png;base64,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cQC9Zs0aAED9+vURFxdndheUI0eOoF69esV+b2uEhITgpZdeMstjWloafvvtt2K9vn79+jhy5IjpeVJSEuLj403xPu56IiKt2dnZoX///pgzZ85DT7ECgObNm2Ps2LF46623iv07WqfTQafTmS378ccfsXfvXnTp0gXDhg17aIxF4TilaByn/A/HKY+2nugeTuZQmXT79m1MmjQJZ86cQX5+PjIzMzF//nz4+PgUercI4O43JW3btsWsWbMKXX/kyBFs27YNWVlZuHPnDn799VesWbMGHTt2BACz6+SsXLkSOp0OU6ZMAXD3cMqIiAikpKRACIHjx49j5syZpteqQa/X48qVKxYnlADAYDDA3d0dHh4euHr1qtmRRtZ66623EBERgT///BP5+fnIyclBdHS06RDd1157DXPmzEFcXBxSUlIwffp0q98jODgYzz77LMaOHYuMjAzExsbio48+Mvsm6dlnn8Xnn3+ONm3aAADatWuHiIgIODs7o27dukW23bVrVyQmJmLJkiXIzs5Gfn4+zp49azocev369YiNjYUQAl5eXrC3ty/0tDxnZ2eEhIQgOjoaPj4++PLLL9G7d2/UrFkT7u7uuHPnDqZPn441a9YgJCTE6hzcM3HiRIsD6HsDsKpVq6JVq1aYOHEiMjMzsX//fqxZswZvvvlmkW3n5uYiOzsbRqMRd+7cQXZ2tlkthYaGFnmXh379+mH79u3YuHEj8vLykJeXhyNHjuDAgQMA7h4Cn52dbTqMOycnB9nZ2abB+cCBA/Hdd99h//79yMzMxMSJE9GmTRvT3egedz0RUWkwatQobN26tdi3Dx8yZAiuXbuGjRs3Frp+3759OH36NPLz85Geno7x48dDp9OhRYsWAO5OTLz11lv45ptvsHr1ahw+fBjLly8HAKSkpOC3335DZmYm8vPzERUVhWXLlqFnz57KfNhCcJzCcQrHKRyn0ENoc91lIm2lp6eLAQMGiLCwMOHq6ip8fX3Fc889J/bt22faprCr3+/Zs0c4OTkVehesAwcOiCZNmgh3d3fh4eEh6tevL5YtW2Za36tXL9GzZ0/T85iYGOHt7S22b98u0tPTRYcOHYSPj49wdXUVYWFhYuzYsUXeYUAJt27dEs8884zw8vISnp6eQghR4E4ZQgixa9cuUbt2beHq6ioaNWokPv30U9P2QhR+l4j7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

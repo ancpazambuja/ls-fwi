@@ -13,13 +13,15 @@ def md(src):   return {"cell_type": "markdown", "id": uuid.uuid4().hex[:8], "met
 
 SETUP = '''\
 import os, re
-os.environ.setdefault("MPLBACKEND", "Agg")
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 from scipy import stats
 from mlflow.tracking import MlflowClient
 from mlflow.entities import ViewType
+
+# NOTE: no MPLBACKEND=Agg here — under ipykernel the inline backend must stay
+# active so plt.show() embeds figures into the notebook (Agg silently drops them).
 
 MLFLOW_URI = "http://gr14sm02.ep.petrobras.com.br:31947/"  # root URI; MlflowClient appends /api/2.0/mlflow
 client = MlflowClient(tracking_uri=MLFLOW_URI)
