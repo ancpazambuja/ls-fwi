@@ -46,6 +46,10 @@ OOD=${OOD:-/gemini/tg/ntbs/doutorado/5semestre/estudo.orientado/deeptomograph_da
 LOGDIR=$HREPO/experiments/inversion/logs/optim_curves
 # knobs for reusing this launcher with other settings (e.g. init-sensitivity runs):
 INV_EXPERIMENT=${INV_EXPERIMENT:-encdec.highres.inversion.optim-curves}
+LATENT_INIT=${LATENT_INIT:-trained_lowres}   # NOTE: trained_lowres ignores LATENT_IDX
+                                             # (init = the TARGET's own lowres/suave3);
+                                             # use trained_lowres_train to init from
+                                             # TRAIN example LATENT_IDX's lowres.
 LATENT_IDX=${LATENT_IDX:-10}
 LOG_EPOCH=${LOG_EPOCH:-1}          # 1 = per-epoch curves (ADR 0004 opt-in); 0 = fleet-throttled
 TAG_SUFFIX=${TAG_SUFFIX:-}         # appended to log names, e.g. _init500
@@ -60,7 +64,7 @@ launch() { # tag gpu K FM_TYPE SEED REFIT_ID REFIT_EXP
 "cd $CREPO && INV_LOG_EPOCH=$LOG_EPOCH ARCH=encdec RES=high DATASET=deep K=$K FM_TYPE=$FM \
 SEED=$SEED REFIT_RUN_ID=$REFIT REFIT_EXPERIMENT=$REXP MODEL_PATH=$MP OOD_NPZ=$OOD \
 TARGETS=all INV_EXPERIMENT=$INV_EXPERIMENT \
-LATENT_INIT=trained_lowres MAX_EPOCHS=1000 LATENT_IDX=$LATENT_IDX LR=0.1 CUDA_ID=$gpu \
+LATENT_INIT=$LATENT_INIT MAX_EPOCHS=1000 LATENT_IDX=$LATENT_IDX LR=0.1 CUDA_ID=$gpu \
 bash scripts/run_inversion.sh" \
         > "$LOGDIR/$tag$TAG_SUFFIX.out" 2>&1 < /dev/null &
     echo "[ LAUNCH ] $tag$TAG_SUFFIX  gpu=$gpu  job=$JOBID  exp=$INV_EXPERIMENT  latent_idx=$LATENT_IDX  log=$LOGDIR/$tag$TAG_SUFFIX.out"
