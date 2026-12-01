@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
-# Launch the two instrumented optimization-curve inversion runs (INV_LOG_EPOCH=1)
-# for the optimization-dynamics figure (summary notebook §6 / ADR 0004).
+# Launch the two best-seed latent-inversion runs (SR-k3 seed 1129 / MR-k5 seed 701,
+# recommended recipe trained_lowres @ lr=0.1, e1000, TARGETS=all).
+# Defaults reproduce the instrumented optimization-curve runs; override via env:
+#   INV_EXPERIMENT  (default encdec.highres.inversion.optim-curves)
+#   LATENT_IDX      (default 10 — the trained_lowres init source train example)
+#   LOG_EPOCH       (default 1 = per-epoch curves; 0 = fleet-throttled, ADR 0004)
+#   TAG_SUFFIX      (default empty; appended to log names)
 #
 # Usage (run ON the allocated node, e.g. via ssh):
 #   bash scripts/launch_optim_curves.sh <slurm_jobid> [gpu_k3] [gpu_k5]
@@ -39,6 +44,11 @@ SIF=${SIF:-/gemini/tg/ntbs/doutorado/5semestre/estudo.orientado/docker/dt2_v4.si
 MP=${MP:-/gemini/tg/ntbs/doutorado/5semestre/estudo.orientado/deeptomograph_data/models}
 OOD=${OOD:-/gemini/tg/ntbs/doutorado/5semestre/estudo.orientado/deeptomograph_data/ood_models.npz}
 LOGDIR=$HREPO/experiments/inversion/logs/optim_curves
+# knobs for reusing this launcher with other settings (e.g. init-sensitivity runs):
+INV_EXPERIMENT=${INV_EXPERIMENT:-encdec.highres.inversion.optim-curves}
+LATENT_IDX=${LATENT_IDX:-10}
+LOG_EPOCH=${LOG_EPOCH:-1}          # 1 = per-epoch curves (ADR 0004 opt-in); 0 = fleet-throttled
+TAG_SUFFIX=${TAG_SUFFIX:-}         # appended to log names, e.g. _init500
 mkdir -p "$LOGDIR"
 
 BINDS=/gemini:/gemini,/bw1nfs1:/bw1nfs1,/env_modules:/env_modules,/tgdesenv/src/proj0/ntbs:/tgdesenv
@@ -47,13 +57,13 @@ launch() { # tag gpu K FM_TYPE SEED REFIT_ID REFIT_EXP
     local tag=$1 gpu=$2 K=$3 FM=$4 SEED=$5 REFIT=$6 REXP=$7
     setsid nohup srun --jobid="$JOBID" --overlap \
         singularity exec --nv -e --bind "$BINDS" "$SIF" bash -c \
-"cd $CREPO && INV_LOG_EPOCH=1 ARCH=encdec RES=high DATASET=deep K=$K FM_TYPE=$FM \
+"cd $CREPO && INV_LOG_EPOCH=$LOG_EPOCH ARCH=encdec RES=high DATASET=deep K=$K FM_TYPE=$FM \
 SEED=$SEED REFIT_RUN_ID=$REFIT REFIT_EXPERIMENT=$REXP MODEL_PATH=$MP OOD_NPZ=$OOD \
-TARGETS=all INV_EXPERIMENT=encdec.highres.inversion.optim-curves \
-LATENT_INIT=trained_lowres MAX_EPOCHS=1000 LATENT_IDX=10 LR=0.1 CUDA_ID=$gpu \
+TARGETS=all INV_EXPERIMENT=$INV_EXPERIMENT \
+LATENT_INIT=trained_lowres MAX_EPOCHS=1000 LATENT_IDX=$LATENT_IDX LR=0.1 CUDA_ID=$gpu \
 bash scripts/run_inversion.sh" \
-        > "$LOGDIR/$tag.out" 2>&1 < /dev/null &
-    echo "[ LAUNCH ] $tag  gpu=$gpu  job=$JOBID  log=$LOGDIR/$tag.out"
+        > "$LOGDIR/$tag$TAG_SUFFIX.out" 2>&1 < /dev/null &
+    echo "[ LAUNCH ] $tag$TAG_SUFFIX  gpu=$gpu  job=$JOBID  exp=$INV_EXPERIMENT  latent_idx=$LATENT_IDX  log=$LOGDIR/$tag$TAG_SUFFIX.out"
 }
 
 # Sanity: allocation must be alive before launching anything.
