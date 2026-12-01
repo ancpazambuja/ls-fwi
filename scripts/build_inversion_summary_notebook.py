@@ -190,24 +190,31 @@ pd.DataFrame(tier_rows).set_index("engine")'''
 MD_HET = '''\
 ## 5 · Example-difficulty heterogeneity & model agreement (real example indices)
 
-Per-example metrics are mapped back to the **real dataset example index** (the `model_<n>.npy`
-number): the train/test split is seeded per run, so each seed inverts a *different* 99-example
-subset of the 1000 models, and position in the logged array is *not* an example identity. The
-builder's `max_samples=-1` off-by-one (documented in the code) additionally drops the last test
-position of every split. With real indices, the 10 seeds × 2 engines yield **990 matched
-(seed, example) units** — each unit is the same example inverted by both engines with the same
-seed. This replicates the per-example analysis of *Azambuja et al., "On the Calibration of
-Spatial Support in DL-Assisted Velocity Model Building"* (§3.3.3, §4.3.1): means over examples
-are trustworthy when models either **agree on example difficulty** or the comparison is
-**uniform head-to-head**; both are checked below.'''
+Per-example metrics are mapped back to the **real dataset example index** carried by each
+inversion run's **related refit run**: the refit logs `_x_test_indexes` (the seeded split over
+the 1000-model file list) as an MLflow param — the same convention as the calibration paper's
+evaluation (`Azambuja et al., "On the Calibration of Spatial Support in DL-Assisted Velocity
+Model Building"`, §3.3.3/§4.3.1). The builder's `max_samples=-1` off-by-one drops the last test
+position of every split (100 → 99) and is reproduced explicitly. With real indices, the
+10 seeds × 2 engines yield **990 matched (seed, example) units** — each unit is the same example
+inverted by both engines with the same seed. Per the paper's framework, means over examples are
+trustworthy when models either **agree on example difficulty** or the comparison is **uniform
+head-to-head**; both are checked below. The example axis below is the split position
+(`_x_test_indexes` value), exactly as in the paper's figures.'''
 
 HET_FETCH = '''\
-import glob
-DATA_DIR = "/gemini/tg/ntbs/doutorado/5semestre/estudo.orientado/deeptomograph_data/data_new_and_bigger"
-files = sorted(glob.glob(DATA_DIR + "/model_[0-9]*.npy"))          # lexicographic, as the builder sees it
-model_num = [int(re.search(r"model_(\\d+)\\.npy", f).group(1)) for f in files]
+# Real example indices come from the RELATED REFIT RUN: each inversion run
+# carries refit_run_id, and the refit run logs `_x_test_indexes` (the seeded
+# split over the 1000-model file list) as an MLflow param — the same
+# convention as the calibration paper's evaluation. The builder's
+# max_samples=-1 off-by-one drops the LAST test position of every split
+# (100 -> 99), reproduced here by [:-1]; it is asserted against the number
+# of logged per-example values.
+def parse_indexes(raw):
+    return [int(x) for x in raw.strip()[1:-1].split()]
 
 het_units = []
+_refit_cache = {}
 for r in search_runs(FE_EXP):
     nm = dict(r.data.tags).get("mlflow.runName", "")
     if "_trained_lowres_lr0.1_" not in nm:
@@ -216,15 +223,19 @@ for r in search_runs(FE_EXP):
     if not m:
         continue
     seed = int(m.group("seed")); k = int(m.group("k"))
-    np.random.seed(seed)
-    perm = np.arange(1000); np.random.shuffle(perm)
-    test_pos = perm[900:][:-1]                                     # split tail; builder drops the last
-    real = [model_num[p] for p in test_pos]
     eng = "SR" if k == 3 else "MR"
+    refit_id = dict(r.data.params).get("refit_run_id")
+    if refit_id not in _refit_cache:
+        rp = dict(client.get_run(refit_id).data.params)
+        _refit_cache[refit_id] = parse_indexes(rp["_x_test_indexes"])[:-1]
+    real = _refit_cache[refit_id]
+    mse_v = hist_cache(r.info.run_id, "inversion_mse_values")
+    ssim_v = hist_cache(r.info.run_id, "inversion_ssim_values")
+    assert len(mse_v) == len(real), \\
+        f"length mismatch: {len(mse_v)} values vs {len(real)} example ids"
     for pos, ri in enumerate(real):
         het_units.append(dict(seed=seed, example=ri, engine=eng,
-                              mse=hist_cache(r.info.run_id, "inversion_mse_values")[pos],
-                              ssim=hist_cache(r.info.run_id, "inversion_ssim_values")[pos]))
+                              mse=mse_v[pos], ssim=ssim_v[pos]))
 het = pd.DataFrame(het_units)
 print("units:", len(het), "| examples covered:", het.example.nunique())'''
 
@@ -255,7 +266,7 @@ mat = np.log10([g0[g0.engine == e].set_index("example").mse.reindex(sorted(g0.ex
                 for e in ["SR", "MR"]])
 im = axes[0].imshow(mat, aspect="auto", cmap="viridis")
 axes[0].set_yticks([0, 1], ["SR 3x3", "MR 5x5"])
-axes[0].set_xlabel("real example index (model_<n>.npy, sorted)")
+axes[0].set_xlabel("example_id (split position, _x_test_indexes)")
 axes[0].set_title("seed %d — per-example log10(MSE)\\n(one seed's 99-example test set)" % s0, fontsize=9)
 fig.colorbar(im, ax=axes[0], pad=0.02)
 # (b) paired scatter: SR vs MR per matched unit
