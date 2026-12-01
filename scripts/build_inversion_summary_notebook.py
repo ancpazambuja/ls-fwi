@@ -37,6 +37,7 @@ EPS     = [50, 100, 500, 1000]
 OP_LR, OP_EP = "0.1", 1000          # grid-selected operating point
 FIX_INIT    = "trained_lowres"      # fixed-recipe read of the kernel-trend figure
 INV_EXP = "encdec.highres.inversion"
+FE_EXP  = "encdec.highres.inversion.final.eval"
 REFIT_EXP_PREFIX = "encdec.highres.refit.seed."
 SR_WINNER_LR = {3: "0.01", 5: "0.0005", 7: "0.0005", 9: "0.0001", 13: "0.0001"}  # SR gs winners
 
@@ -388,6 +389,110 @@ for k, g in mr.groupby("kernel"):
                     agree="yes" if same else "NO — OOD optimum differs"))
 pd.DataFrame(rec).set_index("kernel")'''
 
+MD_FE = '''\
+## 7 · Final-eval campaign (all-example protocol) — `encdec.highres.inversion.final.eval`
+
+The rerun fleet: **SR-k3 10 seeds × 6 inits × 3 lrs + MR-k5 10 seeds × 6 inits × 3 lrs = 360 runs**,
+e1000, `TARGETS=all` — every metric below is the **all-example metric over ~99 held-out test
+examples** (the pilot sections above used only Examples {1, 10, 20}). OOD (Marmousi/Sigsbee)
+stays under the separate `inversion_ood` label. Exactly one run per config cell — canary
+duplicates and crash orphans removed.'''
+
+FE_FETCH = '''\
+fe_rows = []
+for r in search_runs(FE_EXP):
+    t = dict(r.data.tags)
+    fm = t.get("fm.type")
+    if fm not in (FM_MR, FM_SR):
+        continue
+    m = RUN_PAT.match(t.get("mlflow.runName", ""))
+    if not m:
+        continue
+    mv = r.data.metrics
+    if mv.get("inversion_mse_mean_test_set") is None:
+        continue
+    fe_rows.append(dict(
+        fm_type=fm, kernel=int(m.group("k")), seed=int(m.group("seed")), init=m.group("init"),
+        lr=m.group("lr"), run_id=r.info.run_id,
+        mse=mv["inversion_mse_mean_test_set"], ssim=mv["inversion_ssim_mean_test_set"],
+        ood_mse=mv.get("inversion_ood_mse_mean_test_set"),
+        ood_ssim=mv.get("inversion_ood_ssim_mean_test_set")))
+fe = pd.DataFrame(fe_rows)
+print("final-eval runs:", len(fe))
+print(fe.groupby(["fm_type", "kernel"]).size().rename("n").to_frame().T)'''
+
+FE_ENGINE = '''\
+rows = []
+for (fm, k), g in fe.groupby(["fm_type", "kernel"]):
+    ss, ms = g.ssim, g.mse
+    rows.append(dict(
+        engine="MR" if fm == FM_MR else "SR", kernel="%dx%d" % (k, k), n_runs=len(g),
+        ssim="%.4f ± %.4f" % (ss.mean(), ss.std()), ssim_min="%.4f" % ss.min(),
+        mse="%.6f ± %.6f" % (ms.mean(), ms.std()),
+        runmean_ge_080="%.0f%%" % (100 * (ss >= 0.80).mean()),
+        runmean_ge_090="%.0f%%" % (100 * (ss >= 0.90).mean())))
+pd.DataFrame(rows).set_index(["engine", "kernel"])'''
+
+FE_BEST = '''\
+from scipy import stats
+best = []
+for (fm, k), g in fe.groupby(["fm_type", "kernel"]):
+    eng = "MR" if fm == FM_MR else "SR"
+    agg = g.groupby(["init", "lr"]).ssim.agg(["mean", "std"]).reset_index()
+    b = agg.loc[agg["mean"].idxmax()]
+    rec = g[(g.init == "trained_lowres") & (g.lr == "0.1")]
+    per_seed = rec.groupby("seed").ssim.mean()
+    tcrit = stats.t.ppf(0.975, len(per_seed) - 1)
+    m_, se = per_seed.mean(), per_seed.std() / np.sqrt(len(per_seed))
+    best.append(dict(
+        engine=eng, kernel="%dx%d" % (k, k),
+        best_recipe="%s @ lr=%s" % (b.init, b.lr),
+        best_ssim="%.4f ± %.4f" % (b["mean"], 0 if np.isnan(b["std"]) else b["std"]),
+        rec_recipe="trained_lowres @ lr=0.1",
+        rec_ssim="%.4f" % m_, rec_ci95="[%.4f, %.4f]" % (m_ - tcrit * se, m_ + tcrit * se),
+        rec_ood_ssim="%.4f" % rec.ood_ssim.mean()))
+pd.DataFrame(best).set_index(["engine", "kernel"])'''
+
+FE_HIST = '''\
+# per-example SSIM distributions — recommended recipe, 10 seeds x ~99 examples per engine
+fig, axes = plt.subplots(1, 2, figsize=(11.5, 4.3))
+for ax, (fm, label, color) in zip(axes, [(FM_SR, "SR 3x3", "#999999"),
+                                          (FM_MR, "MR 5x5", "#1f77b4")]):
+    g = fe[(fe.fm_type == fm) & (fe.init == "trained_lowres") & (fe.lr == "0.1")]
+    vals = np.concatenate([
+        np.array([mm.value for mm in client.get_metric_history(rid, "inversion_ssim_values")])
+        for rid in g.run_id])
+    ax.hist(vals, bins=40, color=color, alpha=.8)
+    for t in (0.7, 0.8, 0.9, 0.95):
+        ax.axvline(t, color="k", ls="--", lw=1)
+    tiers = "   ".join(">= %.2f: %.0f%%" % (t, 100 * (vals >= t).mean())
+                       for t in (0.7, 0.8, 0.9, 0.95))
+    ax.set_title("%s — trained_lowres @ lr=0.1, e1000\\n%d example SSIMs (10 seeds x ~99): %s"
+                 % (label, len(vals), tiers), fontsize=9)
+    ax.set_xlabel("per-example SSIM"); ax.grid(alpha=.3)
+axes[0].set_ylabel("# examples")
+fig.tight_layout(); plt.show()'''
+
+MD_CONCL = '''\
+## Conclusions (frozen)
+
+1. **MR 5×5 is the stronger inversion engine.** Over the full 180-run grids at e1000:
+   SSIM 0.9204 ± 0.0161 vs SR-k3 0.8889 ± 0.0434 (MSE 0.000339 vs 0.000746). At the recommended
+   recipe the seed-level gap is ~0.017 SSIM with non-overlapping distributions: MR reaches
+   SSIM ≥ 0.90 on 92% of configs, SR on 62%.
+2. **Latent init barely matters at converged budgets.** The top-5 (init, lr) recipes per engine
+   span < 0.003 SSIM; the "smooth-start" advantage from the pilot does not survive to e1000.
+   No latent cycle-skipping is observed for either engine. LR=0.1 and 0.05 are equivalent;
+   the pilot's catastrophic lr=0.001 regime is excluded here by design.
+3. **No OOD cliff.** OOD SSIM (~0.94 for both engines at the recommended recipe) *exceeds* the
+   in-distribution mean — Marmousi/Sigsbee are not harder for the latent inversion, consistent
+   with the pilot reading that Sigsbee's salt concentrates MSE at few pixels while SSIM stays high.
+4. **Recommendation for the campaign**: MR 5×5, `trained_lowres` init, lr=0.1, e1000 —
+   SSIM 0.9285 (95% CI 0.9265–0.9305, 10 seeds), OOD SSIM ~0.944.
+5. **SSIM 0.95 is out of reach for the current recipe space** (0% of runs in both engines);
+   pushing the ≥0.9 tier into ~100% for SR is the remaining gap — kernel size (7×7/9×9/13×13
+   MR grids) is the next lever, not the latent init.'''
+
 MD_CAVEATS = '''\
 ## Caveats & reading notes
 
@@ -397,6 +502,9 @@ MD_CAVEATS = '''\
   gs/inference summaries (e.g., the latent-space smoothness study) are separate future artifacts.
 - **Final metrics** (`inversion_mse_*_test_set`) cover only the three inverted in-distribution
   Examples {1, 10, 20} (true versions) — the `_test_set` suffix is a historical naming carry-over.
+  **Superseded by §7**: the final-eval metric covers ~99 held-out test examples per run; §7 runs
+  are e1000 only, lr grid {0.05, 0.1, 0.5}, exactly one run per config cell (canary twins and
+  crash orphans deleted).
 - **OOD** (`inversion_ood_*`) = Marmousi + Sigsbee true versions, separate label, never in the
   final aggregates. For the OOD models SSIM ranks differently than MSE (Sigsbee's salt concentrates
   large errors at few pixels; Marmousi spreads small errors over fine texture).
@@ -418,10 +526,10 @@ TITLE = '''\
 Live summary of the latent-inversion grid for the multiscale foundation model (MR), planned to
 cover **the whole inversion campaign (all kernel sizes: 3×3, 5×5, 7×7, 9×9, 13×13)**.
 
-**Lifecycle**: this is the campaign *monitor* — re-executed after each kernel's inversion grid —
-and becomes the frozen campaign report (with a written Conclusions section) once every kernel lands.
-Sections read MLflow at execution time and auto-extend; all tables are kernel-aware
-(mean ± std over refit seeds). Today: the 5×5 pilot grid (360 runs).'''
+**Lifecycle**: campaign monitor → frozen report. All prior sections read the pilot experiment;
+**§7 is the frozen final evaluation**: SR-k3 and MR-k5, 10 seeds × 6 inits × 3 lrs, e1000,
+all-example metric (360 runs in `encdec.highres.inversion.final.eval`), with the written
+Conclusions at the end.'''
 
 cells = [
     md(TITLE),
@@ -435,7 +543,8 @@ cells = [
     md(MD_VS), code(REFIT_TABLE), code(PLOT_REFIT),
     md(MD_VS_INV), code(T5),
     md(MD_CAMP), code(TREND), code(CAMP), code(RECIPES),
-    md(MD_CAVEATS),
+    md(MD_FE), code(FE_FETCH), code(FE_ENGINE), code(FE_BEST), code(FE_HIST),
+    md(MD_CAVEATS), md(MD_CONCL),
 ]
 
 nb = {
