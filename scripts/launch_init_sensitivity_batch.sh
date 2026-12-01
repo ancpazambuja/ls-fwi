@@ -46,7 +46,7 @@ SEED=$SEED REFIT_RUN_ID=$REFIT REFIT_EXPERIMENT=$REXP MODEL_PATH=$MP OOD_NPZ=$OO
 TARGETS=all INV_EXPERIMENT=encdec.highres.inversion.init-sensitivity \
 LATENT_INIT=trained_lowres_train MAX_EPOCHS=1000 LATENT_IDX=500 LR=0.1 CUDA_ID=$gpu \
 bash scripts/run_inversion.sh" \
-        > "$LOGDIR/$tag.out" 2>&1 &
+        > "$LOGDIR/$tag.out" 2>&1 < /dev/null &
     echo "[ LAUNCH ] $tag gpu=$gpu job=$JOBID"
     n=$(( n + 1 ))
     if [ $(( n % BATCH )) -eq 0 ]; then
