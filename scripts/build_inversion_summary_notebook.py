@@ -105,11 +105,18 @@ print("final-eval runs:", len(fe))
 print(fe.groupby(["fm_type", "kernel"]).size().rename("n").to_frame().T)'''
 
 MD_ENGINE = '''\
-## 1 · Engine comparison — all-example metric (99 test examples, true versions)
+## 1 · The two engines side by side
 
-Every run: e1000, `TARGETS=all`, one run per config cell (10 seeds × 6 inits × 3 lrs per engine).
-`inversion_mse/ssim_mean_test_set` here cover the **entire held-out test set** — the
-`_test_set` suffix is a historical naming carry-over. Tier columns are run-mean fractions.'''
+The fleet: 10 seeds × 6 starting points × 3 learning rates per engine, every run
+1000 epochs, exactly one run per cell of that grid. The table averages each
+engine's runs: SSIM (image-similarity quality, higher is better), MSE (error,
+lower is better), and the share of runs whose seed-average SSIM clears the 0.80
+and 0.90 bars.
+
+**How to read it.** MR (multiscale, 5×5) wins on both metrics — higher average
+SSIM with a much tighter spread — and clears the 0.90 bar far more often than
+SR. The `_test_set` suffix in the metric names is a historical naming
+carry-over: these numbers do cover the entire held-out test set.'''
 
 T_ENGINE = '''\
 rows = []
@@ -124,10 +131,16 @@ for (fm, k), g in fe.groupby(["fm_type", "kernel"]):
 pd.DataFrame(rows).set_index(["engine", "kernel"])'''
 
 MD_RECIPE = '''\
-## 2 · Recipe space — init × lr (seeds averaged, mean SSIM)
+## 2 · Does the recipe (starting point × learning rate) matter?
 
-The init barely matters at e1000: top recipes span < 0.003 SSIM per engine. `trained_lowres`
-is the recommended init (best or tied-best everywhere and it is the multiscale-native choice).'''
+Each cell of the table averages the 10 seeds of one (starting point, learning
+rate) combination, as mean ± standard deviation of SSIM.
+
+**How to read it.** The rows are nearly interchangeable: at 1000 epochs the best
+recipes sit within 0.003 SSIM of each other per engine — the starting point
+barely matters once the budget is this long, and lr=0.1 and 0.05 are
+equivalent. `trained_lowres` is the recommended starting point: best or
+tied-best everywhere, and the natural choice for the multiscale model.'''
 
 T_GRID = '''\
 piv = fe.groupby(["fm_type", "kernel", "init", "lr"]).ssim.agg(["mean", "std"]).reset_index()
@@ -139,9 +152,17 @@ for (fm, k), g in piv.groupby(["fm_type", "kernel"]):
 tables[("MR", 5)]'''
 
 MD_BEST = '''\
-## 3 · Best recipe per engine + recommended-recipe 95% CI (t, 10 seeds)
+## 3 · Best recipe per engine, with a 95% interval for the recommendation
 
-CI over seed-level means (each seed's mean over its ~99 examples), t-distribution, df=9.'''
+For each engine: its single best (starting point, learning rate) combination,
+and a 95% confidence interval for the recommended recipe (`trained_lowres` @
+lr=0.1), built from the 10 seed-level means (t-distribution, 9 degrees of
+freedom) — the interval says where that recipe's true average SSIM plausibly
+lies.
+
+**How to read it.** MR's interval sits entirely above SR's — the separation
+between the engines is not a seed accident. The OOD columns preview §7 (the
+field models, Marmousi and Sigsbee).'''
 
 T_BEST = '''\
 best = []
@@ -161,11 +182,16 @@ for (fm, k), g in fe.groupby(["fm_type", "kernel"]):
 pd.DataFrame(best).set_index(["engine", "kernel"])'''
 
 MD_HIST = '''\
-## 4 · Per-example SSIM distributions vs the reference lines (0.7 / 0.8 / 0.9 / 0.95)
+## 4 · How often each quality bar is reached, per example
 
-Recommended recipe (`trained_lowres` @ lr=0.1): 10 seeds × ~99 examples per engine, pooled.
-The lines encode "when and whether" quality tiers are achieved; the tier fractions are printed
-in each panel title.'''
+Averages can hide the range. Here every dot is one test example (the
+recommended recipe: 10 seeds × ~99 examples pooled per engine), and the
+reference lines mark quality bars at SSIM 0.70 / 0.80 / 0.90 / 0.95.
+
+**How to read it.** The fraction of examples beyond each line (printed in the
+panel titles) says how often a user would get that quality. SSIM 0.95 is out of
+reach for both engines in this recipe space; pushing the 0.90 bar to ~100% for
+SR is the remaining gap — and §5 shows why a minority of examples stays hard.'''
 
 HIST = '''\
 fig, axes = plt.subplots(1, 2, figsize=(11.5, 4.3))
@@ -202,7 +228,12 @@ position of every split (100 → 99) and is reproduced explicitly. With real ind
 inverted by both engines with the same seed. Per the paper's framework, means over examples are
 trustworthy when models either **agree on example difficulty** or the comparison is **uniform
 head-to-head**; both are checked below. The example axis below is the split position
-(`_x_test_indexes` value), exactly as in the paper's figures.'''
+(`_x_test_indexes` value), exactly as in the paper's figures.
+
+**How to read it.** The heatmap compares the two models on one seed's 99
+examples: vertical stripes = groups of examples that a model finds hard; where
+SR's stripes do not line up with MR's, difficulty is model-specific. The
+scatter pairs every (seed, example) — points below the diagonal are MR wins.'''
 
 HET_FETCH = '''\
 # Real example indices come from the RELATED REFIT RUN: each inversion run
@@ -302,7 +333,12 @@ grouping points per epoch step (every step has exactly 101 points, one per targe
 ordering within each step by timestamp; the reconstruction is validated by requiring the
 last-epoch mean over the 99 in-dist blocks to reproduce the run's reported metric.
 Vertical lines mark the first epoch where a curve reaches 2×/1.5×/1.2×/1.05× of its own
-final value (convergence tiers).'''
+final value (convergence tiers).
+
+**How to read it.** Both engines improve fast for the first 100–250 epochs and
+then spend more than half of the budget on the last 5% — convergence-limited,
+not starting-point-limited. MR starts higher, crosses below SR, and ends
+lower.'''
 
 OPT_FETCH = '''\\\n
 # ---- optimization dynamics: instrumented re-runs (ADR 0004) -------------------
@@ -474,13 +510,16 @@ MD_CAVEATS = '''\
 TITLE = '''\
 # FM Multiscale Campaign — Final Evaluation Report
 
-Frozen evaluation of the latent-inversion recipe space for the multiscale foundation model
-(MR 5×5) against the single-scale engine (SR 3×3): **10 seeds × 6 inits × 3 lrs, e1000,
-all-example metric — 360 runs** in `encdec.highres.inversion.final.eval`.
+A frozen evaluation of the latent-inversion recipe space: the **multiscale
+model (MR, 5×5 kernels)** against the **single-scale model (SR, 3×3 kernels)**.
+Each engine was paired with 10 retrained seeds; every seed ran the inversion on
+its own 99 held-out test examples (1000 epochs, one run per recipe cell) —
+**360 runs** in `encdec.highres.inversion.final.eval`.
 
-Sections: engine comparison · recipe grid · best recipes with seed-level 95% CIs ·
-per-example SSIM distributions vs the 0.7/0.8/0.9/0.95 reference lines ·
-example-difficulty heterogeneity · optimization dynamics · OOD · Conclusions.'''
+**Reading order.** the engines side by side (§1) · the recipe space (§2) · best
+recipes with confidence intervals (§3) · how often each quality bar is reached
+(§4) · example-difficulty heterogeneity (§5) · the optimization, epoch by epoch
+(§6) · the field models Marmousi and Sigsbee (§7) · caveats · conclusions.'''
 
 cells = [
     md(TITLE),
