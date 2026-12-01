@@ -30,6 +30,10 @@ GPU_K3=${2:-0}
 GPU_K5=${3:-1}
 
 HREPO="$(cd "$(dirname "$0")/.." && pwd)"
+# NOTE (dez/2026): SIF/MP/OOD intentionally use the beegfs directory
+# "5semestre" — the "5semestre.2024.2" alias under /gemini flaps on freshly
+# rebooted beegfs clients (intermittently unresolvable on both nodes). Same
+# content: identical SIF size/date, data_new_and_bigger, models, ood_models.npz.
 CREPO=${CREPO:-/tgdesenv/doutorado/5semestre.2024.2/estudo.orientado/projetos/foundation_models/ls-fwi}
 SIF=${SIF:-/gemini/tg/ntbs/doutorado/5semestre/estudo.orientado/docker/dt2_v4.sif}
 MP=${MP:-/gemini/tg/ntbs/doutorado/5semestre/estudo.orientado/deeptomograph_data/models}
