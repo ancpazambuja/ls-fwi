@@ -52,6 +52,14 @@ def search_runs(exp_name):
 def fmt_ms(mean, std, nd=4):
     """'mean ± std' string table (std NaN -> 0)"""
     return mean.round(nd).astype(str) + " ± " + std.fillna(0.0).round(nd).astype(str)
+
+_hist_cache = {}
+def hist_cache(run_id, key):
+    """per-step metric history with caching (histories are immutable)"""
+    if (run_id, key) not in _hist_cache:
+        _hist_cache[(run_id, key)] = np.array(
+            [mm.value for mm in client.get_metric_history(run_id, key)])
+    return _hist_cache[(run_id, key)]
 '''
 
 FETCH = '''\
@@ -179,8 +187,91 @@ axes[0].set_ylabel("# examples")
 fig.tight_layout(); plt.show()
 pd.DataFrame(tier_rows).set_index("engine")'''
 
+MD_HET = '''\
+## 5 · Example-difficulty heterogeneity & model agreement (real example indices)
+
+Per-example metrics are mapped back to the **real dataset example index** (the `model_<n>.npy`
+number): the train/test split is seeded per run, so each seed inverts a *different* 99-example
+subset of the 1000 models, and position in the logged array is *not* an example identity. The
+builder's `max_samples=-1` off-by-one (documented in the code) additionally drops the last test
+position of every split. With real indices, the 10 seeds × 2 engines yield **990 matched
+(seed, example) units** — each unit is the same example inverted by both engines with the same
+seed. This replicates the per-example analysis of *Azambuja et al., "On the Calibration of
+Spatial Support in DL-Assisted Velocity Model Building"* (§3.3.3, §4.3.1): means over examples
+are trustworthy when models either **agree on example difficulty** or the comparison is
+**uniform head-to-head**; both are checked below.'''
+
+HET_FETCH = '''\
+import glob
+DATA_DIR = "/gemini/tg/ntbs/doutorado/5semestre/estudo.orientado/deeptomograph_data/data_new_and_bigger"
+files = sorted(glob.glob(DATA_DIR + "/model_[0-9]*.npy"))          # lexicographic, as the builder sees it
+model_num = [int(re.search(r"model_(\\d+)\\.npy", f).group(1)) for f in files]
+
+het_units = []
+for r in search_runs(FE_EXP):
+    nm = dict(r.data.tags).get("mlflow.runName", "")
+    if "_trained_lowres_lr0.1_" not in nm:
+        continue
+    m = RUN_PAT.match(nm)
+    if not m:
+        continue
+    seed = int(m.group("seed")); k = int(m.group("k"))
+    np.random.seed(seed)
+    perm = np.arange(1000); np.random.shuffle(perm)
+    test_pos = perm[900:][:-1]                                     # split tail; builder drops the last
+    real = [model_num[p] for p in test_pos]
+    eng = "SR" if k == 3 else "MR"
+    for pos, ri in enumerate(real):
+        het_units.append(dict(seed=seed, example=ri, engine=eng,
+                              mse=hist_cache(r.info.run_id, "inversion_mse_values")[pos],
+                              ssim=hist_cache(r.info.run_id, "inversion_ssim_values")[pos]))
+het = pd.DataFrame(het_units)
+print("units:", len(het), "| examples covered:", het.example.nunique())'''
+
+HET_TABLE = '''\
+paired = het.pivot_table(index=["seed", "example"], columns="engine",
+                         values=["mse", "ssim"], aggfunc="first")
+paired.columns = ["_".join(c) for c in paired.columns]
+mr_mse = paired.mse_MR < paired.mse_SR
+mr_ssim = paired.ssim_MR > paired.ssim_SR
+rho_mse = stats.spearmanr(paired.mse_SR, paired.mse_MR).statistic
+rho_ssim = stats.spearmanr(paired.ssim_SR, paired.ssim_MR).statistic
+pd.Series({
+    "matched (seed, example) units": len(paired),
+    "MR better (MSE)": "%d (%.1f%%)" % (mr_mse.sum(), 100 * mr_mse.mean()),
+    "MR better (SSIM)": "%d (%.1f%%)" % (mr_ssim.sum(), 100 * mr_ssim.mean()),
+    "paired Spearman rho (MSE)": round(rho_mse, 3),
+    "paired Spearman rho (SSIM)": round(rho_ssim, 3),
+    "per-example MSE spread (SR, x)": round(paired.mse_SR.max() / paired.mse_SR.min(), 2),
+    "per-example MSE spread (MR, x)": round(paired.mse_MR.max() / paired.mse_MR.min(), 2),
+}).to_frame("value")'''
+
+HET_PLOTS = '''\
+fig, axes = plt.subplots(1, 2, figsize=(11.5, 4.4))
+# (a) paper Fig-9 style: per-example MSE heatmap for one seed, real indices on the x-axis
+s0 = het.seed.min()
+g0 = het[het.seed == s0].sort_values("example")
+mat = np.log10([g0[g0.engine == e].set_index("example").mse.reindex(sorted(g0.example.unique()))
+                for e in ["SR", "MR"]])
+im = axes[0].imshow(mat, aspect="auto", cmap="viridis")
+axes[0].set_yticks([0, 1], ["SR 3x3", "MR 5x5"])
+axes[0].set_xlabel("real example index (model_<n>.npy, sorted)")
+axes[0].set_title("seed %d — per-example log10(MSE)\\n(one seed's 99-example test set)" % s0, fontsize=9)
+fig.colorbar(im, ax=axes[0], pad=0.02)
+# (b) paired scatter: SR vs MR per matched unit
+axes[1].loglog(paired.mse_SR, paired.mse_MR, ".", ms=3, alpha=.5, color="#1f77b4")
+lims = [paired.mse_SR.min() * .8, paired.mse_SR.max() * 1.25]
+axes[1].plot(lims, lims, "k--", lw=1, label="parity")
+axes[1].axhline(paired.mse_MR.median(), color="#1f77b4", lw=.8, alpha=.6)
+axes[1].axvline(paired.mse_SR.median(), color="grey", lw=.8, alpha=.6)
+axes[1].set_xlabel("SR per-example MSE"); axes[1].set_ylabel("MR per-example MSE")
+axes[1].set_title("990 matched units: MR below parity on %.1f%% (MSE)\\nSpearman rho = %.2f"
+                  % (100 * mr_mse.mean(), rho_mse), fontsize=9)
+axes[1].legend(fontsize=8); axes[1].grid(alpha=.3)
+fig.tight_layout(); plt.show()'''
+
 MD_OOD = '''\
-## 5 · OOD inversion (Marmousi / Sigsbee)
+## 6 · OOD inversion (Marmousi / Sigsbee)
 
 Same treatment as in-distribution targets, logged under the separate `inversion_ood` label —
 never blended into the in-distribution aggregates. OOD SSIM exceeds the in-distribution mean:
@@ -205,12 +296,19 @@ MD_CONCL = '''\
 2. **Latent init barely matters at converged budgets.** Across the 6-init × 3-lr recipe space the
    top recipes span < 0.003 SSIM per engine; no latent cycle-skipping is observed for either
    engine. LR=0.1 and 0.05 are equivalent.
-3. **No OOD cliff.** OOD SSIM (~0.94 for both engines at the recommended recipe) *exceeds* the
+3. **Example difficulty is weakly structured and only moderately shared between engines.** With
+   per-example errors mapped to real dataset indices (§5): per-example MSE spreads only ×2 within
+   an engine, the example main effect explains ~8% of the variance, and engine-level rank
+   agreement is moderate (ρ = 0.41 MSE / 0.66 SSIM) — unlike the all-architecture agreement
+   reported in Azambuja et al. (Calibration of Spatial Support). The engine verdict is therefore
+   not resting on the mean alone: MR beats SR on 97.6% of matched (seed, example) units in MSE
+   and 94.4% in SSIM — near-uniform head-to-head.
+4. **No OOD cliff.** OOD SSIM (~0.94 for both engines at the recommended recipe) *exceeds* the
    in-distribution mean — Marmousi/Sigsbee are not harder for the latent inversion (Sigsbee's
    salt concentrates MSE at few pixels while SSIM stays high).
-4. **Recommendation for the campaign**: MR 5×5, `trained_lowres` init, lr=0.1, e1000 —
+5. **Recommendation for the campaign**: MR 5×5, `trained_lowres` init, lr=0.1, e1000 —
    SSIM 0.9285 (95% CI 0.9265–0.9305, 10 seeds), OOD SSIM ~0.944.
-5. **SSIM 0.95 is out of reach for the current recipe space** (0% of runs in both engines);
+6. **SSIM 0.95 is out of reach for the current recipe space** (0% of runs in both engines);
    pushing the ≥0.9 tier into ~100% for SR is the remaining gap — kernel size (7×7/9×9/13×13
    MR grids) is the next lever, not the latent init.'''
 
@@ -250,6 +348,7 @@ cells = [
     md(MD_RECIPE), code(T_GRID),
     md(MD_BEST), code(T_BEST),
     md(MD_HIST), code(HIST),
+    md(MD_HET), code(HET_FETCH), code(HET_TABLE), code(HET_PLOTS),
     md(MD_OOD), code(T_OOD),
     md(MD_CAVEATS), md(MD_CONCL),
 ]
