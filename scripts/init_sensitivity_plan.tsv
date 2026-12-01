@@ -1,10 +1,8 @@
-# init-sensitivity fleet extension: trained_lowres_train @ train example 500
-# remaining runs after batch 1 (stdin bug fixed; seeds 7/79/181/307 SR already done)
+# init-sensitivity fleet extension — remaining 13 runs (job 42924, 4 nodes)
 # tag	K	FM_TYPE	SEED	REFIT_RUN_ID	REFIT_EXPERIMENT
 sr_seed433_init500	3	AE_SR	433	9f24f6abadb24e4fb20f0f4e487560af	encdec.highres.refit.seed.433
 sr_seed571_init500	3	AE_SR	571	6ac32f7bda1f4675ad23525c1da2469c	encdec.highres.refit.seed.571
 sr_seed701_init500	3	AE_SR	701	f2c419e91ef241c0b6b4124c32c21292	encdec.highres.refit.seed.701
-sr_seed853_init500	3	AE_SR	853	d962c088715f40ca81da414902806220	encdec.highres.refit.seed.853
 sr_seed997_init500	3	AE_SR	997	82299db624d648f09bf9f57a9157daf4	encdec.highres.refit.seed.997
 mr_seed7_init500	5	AE_MR_A	7	3d0adbfb21004e2b999abbc2150847ec	encdec.highres.refit.seed.7
 mr_seed79_init500	5	AE_MR_A	79	4b2cc79ee83641adad193b27c548fe23	encdec.highres.refit.seed.79
