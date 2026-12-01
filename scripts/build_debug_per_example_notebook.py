@@ -273,6 +273,74 @@ ax.set_title("per-example log10(MSE) — recommended recipe (trained_lowres @ lr
 fig.colorbar(im, ax=ax, pad=0.01, label="log10 MSE")
 fig.tight_layout(); plt.show()'''
 
+MD_INIT = '''\
+## 7 · Init sensitivity — does the difficulty structure depend on the starting point?
+
+`trained_lowres_train` encodes the suave3 (lowres) of TRAIN example `LATENT_IDX` as the
+shared starting latent for every target — zero target knowledge. (Note: the plain
+`trained_lowres` mode **ignores** `LATENT_IDX` by design — it starts each target from its
+own lowres version.) The recommended recipe was re-run with the init moved from example 10
+(fleet baseline) to example 500 (`encdec.highres.inversion.init-sensitivity`), same seeds ⇒
+same test splits ⇒ positional pairing of the 99 per-example values is exact.'''
+
+INIT_FETCH = '''\\\n
+IS_EXP = "encdec.highres.inversion.init-sensitivity"
+
+def hist_sorted(run_id, key):
+    h = client.get_metric_history(run_id, key)
+    return np.array([m.value for m in sorted(h, key=lambda m: m.step)])
+
+def find_run(exp_name, name_sub):
+    for r in search_runs(exp_name):
+        nm = dict(r.data.tags).get("mlflow.runName", "")
+        if name_sub in nm:
+            return r
+    raise LookupError(name_sub)
+
+pairs = {}
+for eng, k, seed in [("SR", 3, 1129), ("MR", 5, 701)]:
+    sub = f"_k{k}_deeper_seed{seed}_trained_lowres_train_lr0.1_"
+    r500 = find_run(IS_EXP, sub)
+    r10  = find_run(FE_EXP,  sub)
+    pairs[eng] = dict(
+        mse500=hist_sorted(r500.info.run_id, "inversion_mse_values"),
+        mse10=hist_sorted(r10.info.run_id, "inversion_mse_values"),
+        ssim500=hist_sorted(r500.info.run_id, "inversion_ssim_values"),
+        ssim10=hist_sorted(r10.info.run_id, "inversion_ssim_values"))
+    assert len(pairs[eng]["mse500"]) == len(pairs[eng]["mse10"]) == 99
+print("paired 99-example test sets: trained_lowres_train @ example 500 vs 10")'''
+
+INIT_PLOT = '''\\\n
+fig, axes = plt.subplots(1, 2, figsize=(12.5, 5.2))
+for ax, (eng, color) in zip(axes, [("SR", "#777777"), ("MR", "#1f77b4")]):
+    d = pairs[eng]
+    ax.loglog(d["mse10"], d["mse500"], ".", ms=5, color=color)
+    lims = [min(d["mse10"].min(), d["mse500"].min()) * .8,
+            max(d["mse10"].max(), d["mse500"].max()) * 1.25]
+    ax.plot(lims, lims, "k--", lw=1, label="parity")
+    rho = stats.spearmanr(d["mse500"], d["mse10"]).statistic
+    wins = int((d["mse500"] < d["mse10"]).sum())
+    ax.set_xlabel("per-example MSE — init example 10 (fleet)")
+    ax.set_ylabel("per-example MSE — init example 500")
+    ax.set_title("%s: Spearman rho=%.3f | init500 wins %d/99\\nmean %.4g (500) vs %.4g (10)" % (
+        eng, rho, wins, d["mse500"].mean(), d["mse10"].mean()), fontsize=9)
+    ax.grid(alpha=.3, which="both"); ax.legend(fontsize=8)
+fig.suptitle("Init sensitivity — trained_lowres_train @ example 500 vs 10 (same seed ⇒ same split)", fontsize=10.5)
+fig.tight_layout(); plt.show()
+
+rows = []
+for eng in ("SR", "MR"):
+    d = pairs[eng]
+    rows.append(dict(engine=eng,
+                     mse500=round(d["mse500"].mean(), 8), mse10=round(d["mse10"].mean(), 8),
+                     ssim500=round(d["ssim500"].mean(), 4), ssim10=round(d["ssim10"].mean(), 4),
+                     rho_mse=round(stats.spearmanr(d["mse500"], d["mse10"]).statistic, 3),
+                     rho_ssim=round(stats.spearmanr(d["ssim500"], d["ssim10"]).statistic, 3),
+                     init500_wins="%d/99" % int((d["mse500"] < d["mse10"]).sum()),
+                     spread500="x%.0f" % (d["mse500"].max() / d["mse500"].min()),
+                     spread10="x%.0f" % (d["mse10"].max() / d["mse10"].min())))
+pd.DataFrame(rows)'''
+
 TITLE = '''\
 # DEBUG — Per-example analysis aux plots
 
@@ -295,6 +363,7 @@ cells = [
     md(MD_EXC), code(EXC),
     md(MD_RANK), code(RANK),
     md(MD_HEAT), code(HEAT),
+    md(MD_INIT), code(INIT_FETCH), code(INIT_PLOT),
 ]
 
 nb = {

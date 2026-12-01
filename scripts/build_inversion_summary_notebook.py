@@ -431,7 +431,11 @@ MD_CONCL = '''\
    reported in Azambuja et al. (Calibration of Spatial Support). The engine verdict therefore does
    not rest on the mean alone: MR beats SR on 97.6% of matched (seed, example) units in MSE and
    94.4% in SSIM — near-uniform head-to-head, with the remaining exceptions concentrated in the
-   high-difficulty tail.
+   high-difficulty tail. The structure is also **init-independent**: re-running the recipe with a
+   foreign smooth start (`trained_lowres_train`, train example 500 instead of 10; one seed per
+   engine) leaves the per-example ranking essentially unchanged (ρ = 0.998 SR / 0.85 MR) and the
+   MR-beats-SR verdict intact — difficulty is a property of the examples, not of the starting
+   point.
 4. **No OOD cliff.** OOD SSIM (~0.94 for both engines at the recommended recipe) *exceeds* the
    in-distribution mean — Marmousi/Sigsbee are not harder for the latent inversion (Sigsbee's
    salt concentrates MSE at few pixels while SSIM stays high).
@@ -458,6 +462,10 @@ MD_CAVEATS = '''\
   large errors at few pixels; Marmousi spreads small errors over fine texture).
 - **Scope**: e1000 only; lr grid {0.05, 0.1, 0.5}; 10 seeds per engine; exactly one run per
   config cell (canary twins and crash orphans deleted after the campaign).
+- **Init-sensitivity check**: two extra runs in `encdec.highres.inversion.init-sensitivity`
+  (`trained_lowres_train` @ train example 500, best seed per engine) against the fleet's
+  `trained_lowres_train` @ example-10 runs. Note `trained_lowres` ignores `LATENT_IDX` by design
+  (it starts each target from its own lowres version); only `trained_lowres_train` consumes it.
 - Source: MLflow `encdec.highres.inversion.final.eval`, tags `fm.type` ∈ {AE_MR_A, AE_SR};
   kernels resolved from run names (`_k<n>_`).'''
 
