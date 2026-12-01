@@ -224,11 +224,13 @@ for r in search_runs(FE_EXP):
         continue
     seed = int(m.group("seed")); k = int(m.group("k"))
     eng = "SR" if k == 3 else "MR"
-    refit_id = dict(r.data.params).get("refit_run_id")
-    if refit_id not in _refit_cache:
-        rp = dict(client.get_run(refit_id).data.params)
-        _refit_cache[refit_id] = parse_indexes(rp["_x_test_indexes"])[:-1]
-    real = _refit_cache[refit_id]
+    refit8 = m.group("refit")              # inversion labels end with _r<refit8>
+    if refit8 not in _refit_cache:
+        rr = search_runs(f"encdec.highres.refit.seed.{seed}")
+        full_id = [x.info.run_id for x in rr if x.info.run_id.startswith(refit8)][0]
+        rp = dict(client.get_run(full_id).data.params)
+        _refit_cache[refit8] = parse_indexes(rp["_x_test_indexes"])[:-1]
+    real = _refit_cache[refit8]
     mse_v = hist_cache(r.info.run_id, "inversion_mse_values")
     ssim_v = hist_cache(r.info.run_id, "inversion_ssim_values")
     assert len(mse_v) == len(real), \\
@@ -281,8 +283,121 @@ axes[1].set_title("990 matched units: MR below parity on %.1f%% (MSE)\\nSpearman
 axes[1].legend(fontsize=8); axes[1].grid(alpha=.3)
 fig.tight_layout(); plt.show()'''
 
+MD_OPT = '''\
+## 6 · Optimization dynamics (instrumented re-runs)
+
+Per-epoch inversion logging is disabled in the fleet (throttle, ADR 0004), so the loss
+curves come from **two isolated re-runs** of the recommended recipe (`trained_lowres @
+lr=0.1`, e1000) with `INV_LOG_EPOCH=1`, logged in `encdec.highres.inversion.optim-curves`
+(best seed per engine: SR 1129, MR 701). Their final metrics are **bit-identical to the
+fleet twins** (SR mse 0.0003509763 / ssim 0.922947; MR 0.00021624215 / 0.932081), so the
+curves represent the fleet runs exactly.
+
+Each run performs 101 sequential latent inversions — the 99 in-distribution test examples
+followed by Marmousi and Sigsbee — of 1000 epochs each (101 000 `train_loss` points).
+MLflow's paginated history is not globally ordered, so the blocks are reconstructed by
+grouping points per epoch step (every step has exactly 101 points, one per target) and
+ordering within each step by timestamp; the reconstruction is validated by requiring the
+last-epoch mean over the 99 in-dist blocks to reproduce the run's reported metric.
+Vertical lines mark the first epoch where a curve reaches 2×/1.5×/1.2×/1.05× of its own
+final value (convergence tiers).'''
+
+OPT_FETCH = '''\\\n
+# ---- optimization dynamics: instrumented re-runs (ADR 0004) -------------------
+OC_EXP = "encdec.highres.inversion.optim-curves"
+oc = {}
+for r in search_runs(OC_EXP):
+    nm = dict(r.data.tags).get("mlflow.runName", "")
+    if "_k3_" in nm:
+        oc["SR"] = r
+    elif "_k5_" in nm:
+        oc["MR"] = r
+assert len(oc) == 2, "optim-curves must contain exactly the 2 instrumented runs"
+
+def reconstruct_blocks(run):
+    """101 x 1000 loss matrix (rows: targets 0..98 in-dist, 99 marmousi, 100 sigsbee).
+
+    MLflow returns the paginated history out of global order: group the points per
+    epoch step (each step has exactly 101 points, one per sequential target) and
+    order within each step by timestamp.
+    """
+    hist = client.get_metric_history(run.info.run_id, "train_loss")
+    steps = np.array([m.step for m in hist])
+    vals  = np.array([m.value for m in hist])
+    ts    = np.array([m.timestamp for m in hist])
+    assert len(hist) == 101000, f"unexpected point count: {len(hist)}"
+    M = np.full((101, 1000), np.nan)
+    for s in np.unique(steps):
+        idx = np.where(steps == s)[0]
+        assert len(idx) == 101, f"step {s}: {len(idx)} points"
+        idx = idx[np.argsort(ts[idx], kind="stable")]
+        M[:, s - 1] = vals[idx]
+    # validation: last-epoch mean over the 99 in-dist blocks reproduces the run's
+    # reported metric (logged losses are rounded, so agree to ~1e-4 relative)
+    rep = run.data.metrics["inversion_mse_mean_test_set"]
+    assert abs(M[:-2, -1].mean() - rep) / rep < 1e-4, "block reconstruction mismatch"
+    return M
+
+oc_M = {eng: reconstruct_blocks(r) for eng, r in oc.items()}
+print("reconstructed 101x1000 loss blocks for", sorted(oc_M),
+      "| OOD rows: 99 = marmousi, 100 = sigsbee (app log order)")'''
+
+OPT_PLOT = '''\\\n
+def tier_crossings(curve, factors=(2.0, 1.5, 1.2, 1.05)):
+    """first epoch where the curve reaches each factor of its own final value"""
+    out = {}
+    for f in factors:
+        idx = np.where(curve <= curve[-1] * f)[0]
+        out[f] = int(idx[0]) if len(idx) else None
+    return out
+
+ENGINES_OC = [("SR", "SR (3x3), seed 1129", "#777777"),
+              ("MR", "MR (5x5), seed 701", "#1f77b4")]
+x = np.arange(1, 1001)
+fig = plt.figure(figsize=(13, 7.6))
+gs = fig.add_gridspec(2, 2, width_ratios=[1.65, 1], hspace=.34, wspace=.22)
+ax0 = fig.add_subplot(gs[:, 0]); ax1 = fig.add_subplot(gs[0, 1]); ax2 = fig.add_subplot(gs[1, 1])
+panels = [(ax0, None, "in-distribution: mean over the 99 test examples"),
+          (ax1, 99, "Marmousi (OOD)"),
+          (ax2, 100, "Sigsbee (OOD)")]
+for ax, row, title in panels:
+    for eng, label, color in ENGINES_OC:
+        M = oc_M[eng]
+        curve = M[:-2].mean(axis=0) if row is None else M[row]
+        std = M[:-2].std(axis=0) if row is None else None
+        cr = tier_crossings(curve)
+        ax.plot(x, curve, color=color, lw=1.5, label="%s — final %.3g" % (label, curve[-1]))
+        if std is not None:
+            ax.fill_between(x, np.maximum(curve - std, 1e-6), curve + std,
+                            color=color, alpha=.13, lw=0)
+        for f in (2.0, 1.5, 1.2, 1.05):
+            c = cr[f]
+            if c is not None:
+                ax.axvline(x[c], color=color, ls=":" if f >= 1.5 else "--", lw=.9, alpha=.55)
+    ax.set_yscale("log"); ax.grid(alpha=.25, which="both")
+    ax.set_title(title, fontsize=10); ax.set_xlabel("inversion epoch")
+sr_mean = oc_M["SR"][:-2].mean(axis=0)
+for f in (2.0, 1.5, 1.2, 1.05):
+    c = tier_crossings(sr_mean)[f]
+    if c is not None:
+        ax0.text(x[c], ax0.get_ylim()[1] * .55, "%gx" % f, fontsize=7, rotation=90,
+                 va="top", ha="right", color="#777777", alpha=.8)
+ax0.set_ylabel("MSE (train_loss)")
+ax0.legend(fontsize=8, loc="upper right"); ax1.legend(fontsize=7); ax2.legend(fontsize=7)
+plt.show()
+
+rows = []
+for eng, label, _ in ENGINES_OC:
+    M = oc_M[eng]
+    for name, curve in [("in-dist (99 ex.)", M[:-2].mean(axis=0)),
+                        ("marmousi", M[99]), ("sigsbee", M[100])]:
+        cr = tier_crossings(curve)
+        rows.append(dict(engine=label.split(",")[0], target=name, final_mse=round(curve[-1], 8),
+                         **{"2x": cr[2.0], "1.5x": cr[1.5], "1.2x": cr[1.2], "1.05x": cr[1.05]}))
+pd.DataFrame(rows)'''
+
 MD_OOD = '''\
-## 6 · OOD inversion (Marmousi / Sigsbee)
+## 7 · OOD inversion (Marmousi / Sigsbee)
 
 Same treatment as in-distribution targets, logged under the separate `inversion_ood` label —
 never blended into the in-distribution aggregates. OOD SSIM exceeds the in-distribution mean:
@@ -306,7 +421,9 @@ MD_CONCL = '''\
    recipe the seed-level gap is ~0.017 SSIM: MR reaches SSIM ≥ 0.90 on 92% of configs, SR on 62%.
 2. **Latent init barely matters at converged budgets.** Across the 6-init × 3-lr recipe space the
    top recipes span < 0.003 SSIM per engine; no latent cycle-skipping is observed for either
-   engine. LR=0.1 and 0.05 are equivalent.
+   engine. LR=0.1 and 0.05 are equivalent. The optimization dynamics (§6) show why e1000
+   suffices: both engines reach 1.2× of their final in-dist MSE by ~epoch 240–275, but the last
+   5% costs another ~300 epochs — the budget is convergence-limited, not init-limited.
 3. **Example difficulty is real and only moderately shared between engines.** With per-example
    errors mapped to real dataset indices (§5), per-example MSE spans more than an order of
    magnitude across matched units (SR ×18), yet the example main effect is modest and engine-level
@@ -333,6 +450,9 @@ MD_CAVEATS = '''\
 - **All-example metric**: `inversion_mse/ssim_mean_test_set` average over ~99 held-out test
   examples (true versions); the `_test_set` suffix is a historical naming carry-over. The
   per-example values (`*_values`, 99 steps) feed the §4 distributions.
+- **Optimization dynamics (§6)**: single instrumented re-run per engine (best seed only);
+  per-epoch logging is off in the fleet itself (ADR 0004). The re-runs' final metrics are
+  bit-identical to the fleet twins, so the curves represent the fleet runs exactly.
 - **OOD** (`inversion_ood_*`) = Marmousi + Sigsbee true versions, separate label, never in the
   in-distribution aggregates. SSIM ranks OOD differently than MSE (Sigsbee's salt concentrates
   large errors at few pixels; Marmousi spreads small errors over fine texture).
@@ -349,7 +469,8 @@ Frozen evaluation of the latent-inversion recipe space for the multiscale founda
 all-example metric — 360 runs** in `encdec.highres.inversion.final.eval`.
 
 Sections: engine comparison · recipe grid · best recipes with seed-level 95% CIs ·
-per-example SSIM distributions vs the 0.7/0.8/0.9/0.95 reference lines · OOD · Conclusions.'''
+per-example SSIM distributions vs the 0.7/0.8/0.9/0.95 reference lines ·
+example-difficulty heterogeneity · optimization dynamics · OOD · Conclusions.'''
 
 cells = [
     md(TITLE),
@@ -361,6 +482,7 @@ cells = [
     md(MD_BEST), code(T_BEST),
     md(MD_HIST), code(HIST),
     md(MD_HET), code(HET_FETCH), code(HET_TABLE), code(HET_PLOTS),
+    md(MD_OPT), code(OPT_FETCH), code(OPT_PLOT),
     md(MD_OOD), code(T_OOD),
     md(MD_CAVEATS), md(MD_CONCL),
 ]
