@@ -476,17 +476,20 @@ MD_PART3 = '''\\\n
 ---
 # Part 3 — Does the pattern depend on the starting point?
 
-## 9 · Moving the starting point to another training example
+## 9 · Moving the starting point to another training example — all 10 seeds
 
 The inversion begins from a "smooth guess" that the network encodes from a
 training example — by default training example 10. To check whether the
 difficulty pattern above belongs to the *examples* or to that *starting point*,
-the whole recipe was repeated with training example 500 instead (same seeds, so
-exactly the same test examples).
+the whole recipe was repeated with training example 500 instead — for **every
+seed of both models** (20 runs; the fleet's example-10 runs serve as the
+baseline: same seeds, so exactly the same test examples).
 
 (A detail worth knowing: only the `trained_lowres_train` mode uses the chosen
 training example. The plain `trained_lowres` mode always starts each example
-from its own smooth version and ignores this choice entirely.)'''
+from its own smooth version and ignores this choice entirely. And example 500
+happens to be in the test split of seeds 433 and 997 — for those two seeds the
+one self-initializing example is left out, leaving 98 paired examples.)'''
 
 INIT_FETCH = '''\\\n
 IS_EXP = "encdec.highres.inversion.init-sensitivity"
@@ -502,65 +505,69 @@ def find_run(exp_name, name_sub):
             return r
     raise LookupError(name_sub)
 
-pairs = {}
-for eng, k, seed in [("SR", 3, 1129), ("MR", 5, 701)]:
-    sub = f"_k{k}_deeper_seed{seed}_trained_lowres_train_lr0.1_"
-    r500 = find_run(IS_EXP, sub)
-    r10  = find_run(FE_EXP,  sub)
-    pairs[eng] = dict(
-        mse500=hist_sorted(r500.info.run_id, "inversion_mse_values"),
-        mse10=hist_sorted(r10.info.run_id, "inversion_mse_values"),
-        ssim500=hist_sorted(r500.info.run_id, "inversion_ssim_values"),
-        ssim10=hist_sorted(r10.info.run_id, "inversion_ssim_values"))
-    assert len(pairs[eng]["mse500"]) == len(pairs[eng]["mse10"]) == 99
-print("Paired the 99 test examples of seed 1129 (SR) and seed 701 (MR): "
-      "start = training example 500 vs the usual training example 10.")'''
+init_rows = []
+for eng, k in [("SR", 3), ("MR", 5)]:
+    for seed in SEEDS:
+        sub = f"_k{k}_deeper_seed{seed}_trained_lowres_train_lr0.1_"
+        r500, r10 = find_run(IS_EXP, sub), find_run(FE_EXP, sub)
+        m500, m10 = hist_sorted(r500.info.run_id, "inversion_mse_values"), hist_sorted(r10.info.run_id, "inversion_mse_values")
+        s500, s10 = hist_sorted(r500.info.run_id, "inversion_ssim_values"), hist_sorted(r10.info.run_id, "inversion_ssim_values")
+        selfpos = test_kept[seed].index(500) if 500 in test_kept[seed] else None
+        if selfpos is not None:   # seeds 433/997: drop the one self-initializing example
+            keep = [i for i in range(len(m500)) if i != selfpos]
+            m500, m10, s500, s10 = m500[keep], m10[keep], s500[keep], s10[keep]
+        init_rows.append(dict(
+            engine=eng, seed=seed, n=len(m500), selfinit_dropped=selfpos is not None,
+            rho_mse=stats.spearmanr(m500, m10).statistic,
+            rho_ssim=stats.spearmanr(s500, s10).statistic,
+            wins=int((m500 < m10).sum()),
+            level_ratio=m500.mean() / m10.mean(),
+            avg500=m500.mean(), avg10=m10.mean(),
+            spread500=m500.max() / m500.min(), spread10=m10.max() / m10.min()))
+init_stats = pd.DataFrame(init_rows)
+print("Paired per-example errors for 10 seeds x 2 models: start = training example 500 vs 10.")
+print("Seeds 433 and 997: example 500 is inside their test split; that one example is excluded (98 pairs).")'''
 
 MD_INITPLOT = '''\\\n
-**How to read it.** Each point is one test example: its error with the usual
-start (horizontal axis) against its error with the new start (vertical axis).
-Points on the dashed diagonal cost the same under both starting points.
+**How to read it.** Each dot is one seed. Left: how well the *ordering* of
+examples agrees between the two starting points (1 = identical ordering, 0 =
+unrelated). Right: how the *average* error moved (1.0 = unchanged; below 1.0 =
+the new start is better).
 
-- **SR (left):** the points lie almost exactly on the diagonal — moving the
-  starting point changes practically nothing (rank agreement 0.998, and the
-  winner of each pair is a coin flip, 43/99).
-- **MR (right):** the points sit mostly *below* the diagonal — example 500 is a
-  somewhat better start for MR (about 8% lower error, winning on 82 of 99
-  examples) — but the *ordering* of the examples along the diagonal is
-  preserved (0.85): examples that were hard stay relatively hard.
-
-So the difficulty pattern belongs to the examples, not to the starting point;
-the starting point only shifts all errors up or down together.'''
+- **The ordering is robust.** For SR the agreement is near-perfect in every
+  seed (median 0.991; nine of ten seeds ≥ 0.95); for MR it is strong in all ten
+  (median 0.895; every seed ≥ 0.70). *Which* examples are hard does not depend
+  on the starting point.
+- **The overall level barely moves — with rare exceptions.** The median change
+  is +0.1% for SR and −1.1% for MR. A few seeds shift by ±10% in either
+  direction (MR seed 7 is 39% *worse* with start 500; seeds 307/701/853/997 are
+  5–9% *better*) — so there is no reliably better training example, and the
+  starting point is not a lever worth tuning.
+- **The spread stays stable** (each seed's easiest-to-hardest range matches
+  between its two runs), and the MR-beats-SR verdict holds under both starts.'''
 
 INIT_PLOT = '''\\\n
-fig, axes = plt.subplots(1, 2, figsize=(12.5, 5.2))
-for ax, (eng, color) in zip(axes, [("SR", "#777777"), ("MR", "#1f77b4")]):
-    d = pairs[eng]
-    ax.loglog(d["mse10"], d["mse500"], ".", ms=5, color=color)
-    lims = [min(d["mse10"].min(), d["mse500"].min()) * .8,
-            max(d["mse10"].max(), d["mse500"].max()) * 1.25]
-    ax.plot(lims, lims, "k--", lw=1, label="same error under both starts")
-    rho = stats.spearmanr(d["mse500"], d["mse10"]).statistic
-    wins = int((d["mse500"] < d["mse10"]).sum())
-    ax.set_xlabel("error with the usual start (training example 10) — log scale")
-    ax.set_ylabel("error with start = training example 500 — log scale")
-    ax.set_title("%s: rank agreement %.3f | new start wins %d/99\\n"
-                 "average error %.4g (start 500) vs %.4g (start 10)" % (
-                     eng, rho, wins, d["mse500"].mean(), d["mse10"].mean()), fontsize=9)
-    ax.grid(alpha=.3, which="both"); ax.legend(fontsize=8)
-fig.suptitle("Same examples, same seeds — only the starting point changed", fontsize=10.5)
+fig, axes = plt.subplots(1, 2, figsize=(12.5, 4.6))
+rng = np.random.default_rng(0)
+for ax, col, ylab in [(axes[0], "rho_mse", "rank agreement between the two starts (1 = same ordering)"),
+                      (axes[1], "level_ratio", "average error, start 500 / start 10 (1.0 = unchanged)")]:
+    for i, (eng, color) in enumerate([("SR", "#999999"), ("MR", "#1f77b4")]):
+        v = init_stats[init_stats.engine == eng][col]
+        ax.scatter(np.full(len(v), i) + rng.uniform(-.08, .08, len(v)), v,
+                   s=46, color=color, label=f"{eng} — 10 seeds")
+        med = v.median()
+        ax.hlines(med, i - .22, i + .22, color=color, lw=2.5)
+        ax.text(i + .27, med, "median %.3f" % med, fontsize=8, va="center", color=color)
+    ax.set_xticks([0, 1], ["SR (3×3)", "MR (5×5)"])
+    ax.set_ylabel(ylab); ax.grid(alpha=.3, axis="y"); ax.legend(fontsize=8, loc="lower left")
+axes[1].axhline(1.0, color="k", ls="--", lw=1)
+axes[1].set_ylim(0.85, 1.45)
+fig.suptitle("Starting point = training example 500 instead of 10 — every seed, both models", fontsize=10.5)
 fig.tight_layout(); plt.show()
 
-rows = []
-for eng in ("SR", "MR"):
-    d = pairs[eng]
-    rows.append(dict(model=eng,
-                     avg_error_start500=round(d["mse500"].mean(), 8),
-                     avg_error_start10=round(d["mse10"].mean(), 8),
-                     rank_agreement_mse=round(stats.spearmanr(d["mse500"], d["mse10"]).statistic, 3),
-                     rank_agreement_ssim=round(stats.spearmanr(d["ssim500"], d["ssim10"]).statistic, 3),
-                     start500_better="%d of 99" % int((d["mse500"] < d["mse10"]).sum())))
-pd.DataFrame(rows)'''
+init_stats[["engine", "seed", "n", "rho_mse", "rho_ssim", "wins",
+            "level_ratio", "avg500", "avg10", "selfinit_dropped"]].round(
+    {"rho_mse": 3, "rho_ssim": 3, "level_ratio": 3, "avg500": 8, "avg10": 8})'''
 
 TITLE = '''\\\n
 # Understanding the SR × MR comparison — auxiliary plots
