@@ -192,14 +192,20 @@ less error than SR's — and it is also narrower: SR does not only make larger
 errors, its errors are much more uneven from example to example (×18 between its
 easiest and hardest example, against ×10 for MR). The panel on the right pairs
 the two models example by example: almost the whole histogram lies to the left
-of zero, meaning MR produced the smaller error on 97.6% of the pairs.'''
+of zero, meaning MR produced the smaller error on 97.6% of the pairs.
+
+(Axes note, consistent with the heatmap: the vertical axis is **log10 of the
+error**, not a log-scaled axis — each step of −1 means the error is 10×
+smaller; the tick at −3.5 reads as 10⁻³·⁵ ≈ 3×10⁻⁴.)'''
 
 DIST = '''\\\n
 fig, axes = plt.subplots(1, 3, figsize=(13, 4.0))
 for ax, (eng, color) in zip(axes[:2], [("SR", "#999999"), ("MR", "#1f77b4")]):
     v = np.log10(het[het.engine == eng].mse)
     ax.violinplot(v, showmedians=True)
-    ax.set_xticks([1], [eng]); ax.set_ylabel("final error per example (MSE, log scale)")
+    ax.set_xticks([1], [eng])
+    ax.set_ylabel("final error per example — log10(MSE)")
+    ax.set_yticks([-4, -3.5, -3, -2.5])
     ax.set_title(f"{eng}: typical error and spread (×{10**v.max()/10**v.min():.0f} easiest→hardest)", fontsize=9)
     ax.grid(alpha=.3)
 ratio = het.pivot_table(index=["seed", "example"], columns="engine",
@@ -207,7 +213,7 @@ ratio = het.pivot_table(index=["seed", "example"], columns="engine",
 r = ratio.MR / ratio.SR
 axes[2].hist(np.log10(r), bins=40, color="#2ca02c", alpha=.8)
 axes[2].axvline(0, color="k", ls="--", lw=1)
-axes[2].set_xlabel("error ratio MR / SR (log scale) — left of 0: MR better")
+axes[2].set_xlabel("error ratio MR / SR — log10 (left of 0: MR better)")
 axes[2].set_title(f"Same example, both models: MR wins {(r<1).mean()*100:.1f}% of the time", fontsize=9)
 axes[2].grid(alpha=.3)
 fig.tight_layout(); plt.show()'''
