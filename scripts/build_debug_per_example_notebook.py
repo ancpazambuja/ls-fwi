@@ -335,26 +335,40 @@ MD_PART2 = '''\\\n
 # Part 2 — Watching the optimization itself
 
 Everything so far used the *final* error of each example. To see *how* each
-example gets there, two extra runs were performed — SR with seed 1129 and MR
-with seed 701, same recipe — with the error **recorded at every epoch** while
-each example was being inverted (1000 epochs × 101 inversions: the 99 test
-examples, then Marmousi, then Sigsbee). Both re-runs finished with exactly the
-same final numbers as the original fleet runs, so they are faithful replays, not
-different experiments.
+example gets there, extra runs were performed with the error **recorded at
+every epoch** while each example was being inverted (1000 epochs × 101
+inversions: the 99 test examples, then Marmousi, then Sigsbee). This section
+compares the two engines **on the same seed, 1129** — and that choice matters:
+the seed fixes the train/test split, so both runs invert **the same 99 test
+examples** and their average curves can be compared directly, epoch by epoch.
+
+Seed 1129 is where the two engines finish **closest** (MR only 16% below SR,
+versus 45–70% on every other seed) — the hardest case for the "MR is the
+better engine" conclusion. The price: this mix is SR's best seed, so it
+flatters SR; treat every MR advantage measured here as a lower bound on the
+typical one.
+
+Both re-runs finished with exactly the same final numbers as the original
+fleet runs, so they are faithful replays, not different experiments. (A third
+instrumented run — MR with seed 701 — also exists in the tracking server; it
+is not used here.)
 
 (Recording every epoch was switched off in the main fleet to keep the tracking
-server fast — decision ADR 0004 — which is why these two runs exist separately.)'''
+server fast — decision ADR 0004 — which is why these runs exist separately.)'''
 
 OPT_FETCH = '''\\\n
 OC_EXP = "encdec.highres.inversion.optim-curves"
+# Same-seed pair (seed 1129): the seed fixes the train/test split, so both
+# engines are compared on the identical 99 test examples. Selection is pinned
+# to the exact (kernel, seed) — the experiment also holds an MR seed-701 run.
+oc_runs = search_runs(OC_EXP)
 oc = {}
-for r in search_runs(OC_EXP):
-    nm = dict(r.data.tags).get("mlflow.runName", "")
-    if "_k3_" in nm:
-        oc["SR"] = r
-    elif "_k5_" in nm:
-        oc["MR"] = r
-assert len(oc) == 2, "expected exactly the two instrumented re-runs"
+for eng, k, seed in [("SR", 3, 1129), ("MR", 5, 1129)]:
+    pat = "_k%d_deeper_seed%d_trained_lowres_lr0.1_e1000_" % (k, seed)
+    cand = [r for r in oc_runs if pat in dict(r.data.tags).get("mlflow.runName", "")]
+    assert len(cand) == 1, "expected exactly 1 %s seed-%d run, got %d" % (eng, seed, len(cand))
+    oc[eng] = cand[0]
+assert len(oc_runs) == 3, "optim-curves should hold the 3 instrumented runs"
 
 def reconstruct_blocks(run):
     """Rebuild the (101 targets × 1000 epochs) table of recorded errors.
@@ -393,10 +407,13 @@ one another. The thin vertical lines mark the moment each model first reaches
 done improving". The two small panels do the same for Marmousi and Sigsbee, the
 two field examples that are *not* part of the training data.
 
-**How to read it.** Both models improve quickly for the first 100–250 epochs and
+**How to read it.** Both models improve quickly for the first 100–350 epochs and
 then spend more than half of the budget on the last 5% — the optimization is
-limited by convergence, not by the starting point. MR starts from a higher
-average error, crosses below SR, and ends lower.'''
+limited by convergence, not by the starting point. On this same-seed pair MR is
+ahead for the whole run: it starts far lower, SR nearly catches up around epoch
+250 (the gap shrinks to ~2%), and MR's slow late improvement re-opens the lead,
+finishing 16% lower. Head-to-head on the same examples, MR finishes better on
+83 of the 99.'''
 
 OPT_MEAN = '''\\\n
 def tier_crossings(curve, factors=(2.0, 1.5, 1.2, 1.05)):
@@ -408,7 +425,7 @@ def tier_crossings(curve, factors=(2.0, 1.5, 1.2, 1.05)):
     return out
 
 ENGINES_OC = [("SR", "SR (3×3), seed 1129", "#777777"),
-              ("MR", "MR (5×5), seed 701", "#1f77b4")]
+              ("MR", "MR (5×5), seed 1129", "#1f77b4")]
 x = np.arange(1, 1001)
 fig = plt.figure(figsize=(13, 7.6))
 gs = fig.add_gridspec(2, 2, width_ratios=[1.65, 1], hspace=.34, wspace=.22)
@@ -441,7 +458,7 @@ for f in (2.0, 1.5, 1.2, 1.05):
 ax0.set_ylabel("average error (MSE, log scale)")
 ax0.legend(fontsize=8, loc="upper right"); ax1.legend(fontsize=7); ax2.legend(fontsize=7)
 fig.suptitle("The error at every epoch during the inversion\\n"
-             "(two re-runs recorded epoch by epoch; final numbers identical to the fleet runs)",
+             "(same seed 1129 for both engines; final numbers identical to the fleet runs)",
              fontsize=10.5, y=.98)
 plt.show()
 
@@ -473,7 +490,7 @@ purpose.'''
 OPT_EXAMPLES = '''\\\n
 fig, axes = plt.subplots(1, 2, figsize=(12.5, 4.8), sharey=True)
 for ax, eng, color in [(axes[0], "SR", "#777777"), (axes[1], "MR", "#1f77b4")]:
-    seed = 1129 if eng == "SR" else 701
+    seed = 1129  # same seed for both engines (identical test examples)
     M = oc_M[eng]
     final = M[:-2, -1]
     order = np.argsort(final)

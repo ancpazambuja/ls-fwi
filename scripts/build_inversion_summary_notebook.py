@@ -322,11 +322,16 @@ MD_OPT = '''\
 ## 6 · Optimization dynamics (instrumented re-runs)
 
 Per-epoch inversion logging is disabled in the fleet (throttle, ADR 0004), so the loss
-curves come from **two isolated re-runs** of the recommended recipe (`trained_lowres @
-lr=0.1`, e1000) with `INV_LOG_EPOCH=1`, logged in `encdec.highres.inversion.optim-curves`
-(best seed per engine: SR 1129, MR 701). Their final metrics are **bit-identical to the
-fleet twins** (SR mse 0.0003509763 / ssim 0.922947; MR 0.00021624215 / 0.932081), so the
-curves represent the fleet runs exactly.
+curves come from **isolated re-runs** of the recommended recipe (`trained_lowres @
+lr=0.1`, e1000) with `INV_LOG_EPOCH=1`, logged in `encdec.highres.inversion.optim-curves`.
+Plotted here is the **same-seed pair (seed 1129)**: the seed fixes the train/test split,
+so both curves average over the identical 99 test examples and the engine comparison is
+exact. Seed 1129 is where the two engines finish closest (MR 16.4% below SR, vs 45–70%
+on the other nine seeds) — the most conservative case for MR's superiority — and it is
+also SR's best seed, so it flatters SR. Final metrics are **bit-identical to the fleet
+twins** (SR mse 0.0003509763 / ssim 0.922947; MR 0.00029345687 / 0.922937), so the curves
+represent the fleet runs exactly. A third instrumented run (MR, seed 701) exists in the
+experiment but is not plotted.
 
 Each run performs 101 sequential latent inversions — the 99 in-distribution test examples
 followed by Marmousi and Sigsbee — of 1000 epochs each (101 000 `train_loss` points).
@@ -337,22 +342,30 @@ last-epoch mean over the 99 in-dist blocks to reproduce the run's reported metri
 Vertical lines mark the first epoch where a curve reaches 2×/1.5×/1.2×/1.05× of its own
 final value (convergence tiers).
 
-**How to read it.** Both engines improve fast for the first 100–250 epochs and
-then spend more than half of the budget on the last 5% — convergence-limited,
-not starting-point-limited. MR starts higher, crosses below SR, and ends
-lower.'''
+**How to read it.** Both engines improve fast for the first ~250–350 epochs and then
+spend more than half of the budget on the last 5% — convergence-limited, not
+starting-point-limited. On this same-seed pair MR is below SR for the entire run
+(it starts 2.7× lower); SR nearly closes the gap around epoch 250 (~2%), and MR's slow
+late improvement re-opens it to 16% by epoch 1000. Per-example, MR finishes better on
+83% of the shared 99 examples (fleet-wide, over all seeds: 97.6%). Single-example
+caveat: on this seed's retrains the two OOD targets favor SR (Marmousi 1.6e-4 vs 3.3e-4,
+Sigsbee 4.5e-4 vs 6.8e-4); §7's fleet-level OOD aggregates remain the authoritative OOD
+view.'''
 
 OPT_FETCH = '''\\\n
 # ---- optimization dynamics: instrumented re-runs (ADR 0004) -------------------
 OC_EXP = "encdec.highres.inversion.optim-curves"
+# Same-seed pair (seed 1129): the seed fixes the train/test split, so both
+# engines are compared on the identical 99 test examples. Selection is pinned
+# to the exact (kernel, seed) — the experiment also holds an MR seed-701 run.
+oc_runs = search_runs(OC_EXP)
 oc = {}
-for r in search_runs(OC_EXP):
-    nm = dict(r.data.tags).get("mlflow.runName", "")
-    if "_k3_" in nm:
-        oc["SR"] = r
-    elif "_k5_" in nm:
-        oc["MR"] = r
-assert len(oc) == 2, "optim-curves must contain exactly the 2 instrumented runs"
+for eng, k, seed in [("SR", 3, 1129), ("MR", 5, 1129)]:
+    pat = "_k%d_deeper_seed%d_trained_lowres_lr0.1_e1000_" % (k, seed)
+    cand = [r for r in oc_runs if pat in dict(r.data.tags).get("mlflow.runName", "")]
+    assert len(cand) == 1, "expected exactly 1 %s seed-%d run, got %d" % (eng, seed, len(cand))
+    oc[eng] = cand[0]
+assert len(oc_runs) == 3, "optim-curves should hold exactly the 3 instrumented runs"
 
 def reconstruct_blocks(run):
     """101 x 1000 loss matrix (rows: targets 0..98 in-dist, 99 marmousi, 100 sigsbee).
@@ -392,7 +405,7 @@ def tier_crossings(curve, factors=(2.0, 1.5, 1.2, 1.05)):
     return out
 
 ENGINES_OC = [("SR", "SR (3x3), seed 1129", "#777777"),
-              ("MR", "MR (5x5), seed 701", "#1f77b4")]
+              ("MR", "MR (5x5), seed 1129", "#1f77b4")]
 x = np.arange(1, 1001)
 fig = plt.figure(figsize=(13, 7.6))
 gs = fig.add_gridspec(2, 2, width_ratios=[1.65, 1], hspace=.34, wspace=.22)
@@ -462,7 +475,7 @@ MD_CONCL = '''\
 2. **Latent init barely matters at converged budgets.** Across the 6-init × 3-lr recipe space the
    top recipes span < 0.003 SSIM per engine; no latent cycle-skipping is observed for either
    engine. LR=0.1 and 0.05 are equivalent. The optimization dynamics (§6) show why e1000
-   suffices: both engines reach 1.2× of their final in-dist MSE by ~epoch 240–275, but the last
+   suffices: both engines reach 1.2× of their final in-dist MSE by ~epoch 240–350, but the last
    5% costs another ~300 epochs — the budget is convergence-limited, not init-limited.
 3. **Example difficulty is real and only moderately shared between engines.** With per-example
    errors mapped to real dataset indices (§5), per-example MSE spans more than an order of
