@@ -149,7 +149,9 @@ for (fm, k), g in piv.groupby(["fm_type", "kernel"]):
     m = g.pivot(index="init", columns="lr", values="mean").reindex(index=INITS, columns=LRS)
     s = g.pivot(index="init", columns="lr", values="std").reindex(index=INITS, columns=LRS)
     tables[("MR" if fm == FM_MR else "SR", k)] = fmt_ms(m, s, nd=4)
-tables[("MR", 5)]'''
+from IPython.display import display
+display(tables[("MR", 5)])   # multiscale engine (5x5)
+display(tables[("SR", 3)])   # single-scale engine (3x3)'''
 
 MD_BEST = '''\
 ## 3 · Best recipe per engine, with a 95% interval for the recommendation
