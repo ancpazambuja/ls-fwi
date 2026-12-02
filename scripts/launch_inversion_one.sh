@@ -13,6 +13,9 @@
 #   LOG_EPOCH       (default 1 = per-epoch curves; 0 = fleet-throttled, ADR 0004)
 #   LR / MAX_EPOCHS / TARGETS   (defaults 0.1 / 1000 / all)
 #   LOGDIR          (default experiments/inversion/logs/optim_curves)
+#   NODE            (optional: pin the run to one node of a multi-node
+#                    allocation via `srun -w <node>` — needed when the
+#                    allocation is shared, e.g. with another agent session)
 #
 # Launch rules (learned the hard way — do not "simplify"):
 #   * srun --jobid=<JOBID> --overlap  -> the app lives inside the allocation's
@@ -56,11 +59,14 @@ LOG_EPOCH=${LOG_EPOCH:-1}
 LR=${LR:-0.1}
 MAX_EPOCHS=${MAX_EPOCHS:-1000}
 TARGETS=${TARGETS:-all}
+NODE=${NODE:-}
+SRUN_PIN=""
+[ -n "$NODE" ] && SRUN_PIN="-w $NODE"
 
 # sanity: allocation must be alive before launching
-srun --jobid="$JOBID" --overlap hostname > /dev/null
+srun --jobid="$JOBID" --overlap $SRUN_PIN hostname > /dev/null
 
-setsid nohup srun --jobid="$JOBID" --overlap \
+setsid nohup srun --jobid="$JOBID" --overlap $SRUN_PIN \
     singularity exec --nv -e --bind "$BINDS" "$SIF" bash -c \
 "cd $CREPO && INV_LOG_EPOCH=$LOG_EPOCH ARCH=encdec RES=high DATASET=deep K=$K FM_TYPE=$FM \
 SEED=$SEED REFIT_RUN_ID=$REFIT REFIT_EXPERIMENT=$REXP MODEL_PATH=$MP OOD_NPZ=$OOD \
