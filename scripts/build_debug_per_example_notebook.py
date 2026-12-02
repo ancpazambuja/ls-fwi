@@ -279,14 +279,17 @@ print("\\nTypical overlap: %d examples | typical agreement: %.2f" % (
 MD_HEAT = '''\\\n
 ## 6 · All 20 runs together
 
-Every row is one run (a model with one seed); every column is a dataset example
-sorted by id; the colour is that run's final error for that example (log scale),
-and white means the example was not in that run's test set.
+Every row is one run (a model with one seed) — the ten SR rows on top, the ten
+MR rows below; every column is a dataset example sorted by id. The colour is
+that run's final error for that example (log scale); **light grey** marks the
+examples that run did *not* test (each seed only tests its own 99).
 
-**How to read it.** The SR rows show strong vertical stripes — groups of
-examples that every SR seed finds hard. The MR rows are more even, and the
-stripes do not line up between the two models: what is hard for SR is often easy
-for MR. The white gaps make the sparse overlap between seeds (§2) visible.'''
+**How to read it.** Each row shows exactly that run's 99 tested examples —
+about 15% of the columns — so the grey is expected, not missing data. Within
+the coloured cells, the SR rows show groups of examples that every SR seed
+finds hard, while the MR rows are more even, and the stripes do not line up
+between the two models: what is hard for SR is often easy for MR. The grey
+pattern also makes the sparse overlap between seeds (§2) visible.'''
 
 HEAT = '''\\\n
 order = het.sort_values(["engine", "seed"])
@@ -302,15 +305,24 @@ for (e, s), g in order.groupby(["engine", "seed"]):
     ri = runs_order.index((e, s))
     for _, row in g.iterrows():
         mat[ri, pos_ex[row.example]] = np.log10(row.mse)
-fig, ax = plt.subplots(figsize=(12.5, 4.6))
-im = ax.imshow(mat, aspect="auto", cmap="viridis")
+
+cmap = plt.get_cmap("viridis").copy()
+cmap.set_bad("0.90")                       # light grey = example not in that run's test set
+fig, ax = plt.subplots(figsize=(13, 5.8))
+im = ax.imshow(mat, aspect="auto", cmap=cmap, interpolation="nearest")
 ax.set_yticks(range(len(runs_order)),
               ["%s · seed %d" % (e, s) for e, s in runs_order], fontsize=7)
+ax.axhline(len(runs_order) / 2 - 0.5, color="white", lw=2)   # separator SR | MR
 ax.set_xlabel("dataset example (id 0–999)")
 ax.set_title("Final error of every tested example, for every run\\n"
-             "(white = the example is not in that run's test set)", fontsize=9)
+             "(light grey = the example is not in that run's test set)", fontsize=9)
 fig.colorbar(im, ax=ax, pad=0.01, label="error (log10 MSE)")
-fig.tight_layout(); plt.show()'''
+fig.tight_layout(); plt.show()
+
+filled = (~np.isnan(mat)).sum(axis=1)
+print("Rows on the heatmap: %d (10 SR + 10 MR, the recommended recipe)." % len(runs_order))
+print("Tested examples per row: min %d, max %d — every run contributes its 99 examples."
+      % (filled.min(), filled.max()))'''
 
 MD_PART2 = '''\\\n
 ---
